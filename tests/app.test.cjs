@@ -259,7 +259,9 @@ if (process.env.DOM_TEST)
       );
       assert.equal(w.document.querySelector("h1#heading").textContent, page);
       assert.equal(
-        w.document.querySelectorAll("img:not(#journalImage)").length,
+        w.document.querySelectorAll(
+          "img:not(#journalImage):not(#journalImage2)",
+        ).length,
         0,
       );
     }
@@ -321,7 +323,13 @@ if (process.env.BROWSER_TEST)
       if (name === "change") {
         if (failDraft && p.action === "draft") throw new Error("저장 실패");
         const r = dispatch_(d, actor, p, at, storePhoto);
-        return { id: r.id, rev: r.rev, status: r.status, photoId: r.photoId };
+        return {
+          id: r.id,
+          rev: r.rev,
+          status: r.status,
+          photoId: r.photoId,
+          photoId2: r.photoId2,
+        };
       }
       return null;
     });
@@ -409,10 +417,12 @@ if (process.env.BROWSER_TEST)
     };
     await page.setInputFiles("#photoFile", file);
     await page.waitForSelector("#journalImage:visible");
+    await page.setInputFiles("#photoFile2", file);
+    await page.waitForSelector("#journalImage2:visible");
     await click("[data-a=preview]");
     const preview = page.frameLocator("#preview iframe");
     await preview.locator(".journal").waitFor();
-    await preview.locator("img").waitFor();
+    await preview.locator("img").nth(1).waitFor();
     assert.equal(photo, undefined);
     assert.equal(await preview.locator(".slot").count(), 7);
     assert.match(await preview.locator(".journal").innerText(), /09:07–12:00/);
@@ -425,7 +435,10 @@ if (process.env.BROWSER_TEST)
     assert.ok(photo.length > 100);
     await click("[data-a=reload]");
     await page.waitForSelector("#journalImage:visible");
+    await page.waitForSelector("#journalImage2:visible");
     await click("[data-a=removePhoto]");
+    assert.ok(await page.isVisible("#journalImage2"));
+    await click("#removePhoto2 button");
     await click("[data-a=draft]");
     assert.equal(photo, null);
     await click("[data-a=submit]");
@@ -1060,4 +1073,40 @@ test("journal photo files stay scoped to the journal and survive text-only edits
   assert.equal(trashed, true);
   assert.throws(() => api.journalPhoto("", r.id));
   assert.throws(() => api.photoBlob_("arbitrary-file-id"));
+});
+
+test("adding a second photo to an existing journal preserves the first and allows independent removal", () => {
+  const { api, d, a, e, log } = authFixture();
+  api.auth_ = () => a;
+  const files = new Map(),
+    removed = [];
+  api.DriveApp = {
+    getFolderById: () => ({}),
+    getFileById: (id) => ({
+      getBlob: () => ({ getBytes: () => files.get(id) }),
+      setTrashed: () => removed.push(id),
+    }),
+  };
+  api.folder_ = () => ({
+    createFile: (blob) => {
+      const id = "file" + files.size;
+      files.set(id, blob);
+      return { getId: () => id };
+    },
+  });
+  const photo = (n) =>
+    "data:image/jpeg;base64," +
+    Buffer.from([255, 216, 255, ...Array(110).fill(n), 255, 217]).toString(
+      "base64",
+    );
+  const p = { ...log, action: "draft", date, e: e.id };
+  const first = api.change("", { ...p, photo: photo(1) });
+  const both = api.change("", { ...p, rev: first.rev, photo2: photo(2) });
+  assert.equal(api.journalPhoto("", both.id), photo(1));
+  assert.equal(api.journalPhoto("", both.id, 2), photo(2));
+  assert.throws(() => api.journalPhoto("", both.id, 3));
+  const only = api.change("", { ...p, rev: both.rev, photo: "" });
+  assert.deepEqual(removed, [first.photoId]);
+  assert.equal(api.journalPhoto("", only.id, 2), photo(2));
+  assert.throws(() => api.journalPhoto("", only.id));
 });

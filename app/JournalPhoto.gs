@@ -27,13 +27,15 @@ function photoUrl_(id) {
     Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes())
   );
 }
-function journalPhoto(token, logId) {
+function journalPhoto(token, logId, slot = 1) {
+  check_(slot === 1 || slot === 2);
   const id = locked_(() => {
     const d = read_(),
       u = auth_(d, token),
       log = get_(d.DailyLogs, logId);
-    check_(allowed_(d, u, get_(d.Enrollments, log.e)) && log.photoId);
-    return log.photoId;
+    const fileId = slot === 2 ? log.photoId2 : log.photoId;
+    check_(allowed_(d, u, get_(d.Enrollments, log.e)) && fileId);
+    return fileId;
   });
   return photoUrl_(id);
 }

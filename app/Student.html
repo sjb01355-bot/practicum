@@ -309,22 +309,27 @@
     );
   }
   function journalImage(editable, r) {
-    if (!editable && !r.photoId) return "";
+    const slots = ["", "2"]
+      .map((suffix, index) => {
+        const saved = r["photoId" + suffix];
+        if (!editable && !saved) return "";
+        return `<div>${
+          editable
+            ? `<label>사진 ${index + 1} 선택 또는 교체
+     <input id="photoFile${suffix}" data-slot="${suffix}" type="file" accept="image/jpeg,image/png"></label>`
+            : ""
+        }
+     <p id="photoStatus${suffix}" role="status"></p>
+     <img hidden id="journalImage${suffix}" alt="실습 활동 사진 ${index + 1}" style="max-width:100%;max-height:420px">
+     ${editable ? `<div id="removePhoto${suffix}" ${saved ? "" : "hidden"}>${btn("removePhoto", "사진 " + (index + 1) + " 삭제", suffix, "light")}</div>` : ""}</div>`;
+      })
+      .join("");
+    if (!slots) return "";
     return section(
       "실습 활동 사진 · 선택",
       (editable
-        ? `<p>이용인의 얼굴, 이름표, 개인정보가 보이는 사진은 첨부하지 마세요.</p>
-      <label>사진 한 장 선택 또는 교체 (JPG·PNG, 최대 15MB)
-      <input id="photoFile" type="file" accept="image/jpeg,image/png"></label>`
-        : "") +
-        '<p id="photoStatus" role="status"></p><img hidden id="journalImage" alt="실습 활동 사진" style="max-width:100%;max-height:420px">' +
-        (editable
-          ? '<div id="removePhoto" ' +
-            (r.photoId ? "" : "hidden") +
-            ">" +
-            btn("removePhoto", "사진 삭제", "", "light") +
-            "</div>"
-          : ""),
+        ? "<p>최대 2장 · JPG 또는 PNG · 장당 15MB 이하</p><p>이용인의 얼굴, 이름표, 개인정보가 보이는 사진은 첨부하지 마세요.</p>"
+        : "") + slots,
     );
   }
   function record() {

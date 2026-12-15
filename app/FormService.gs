@@ -52,10 +52,14 @@ function form_(d, u, e, c, p, at, storePhoto) {
   const revision = status === "REVISION_REQUESTED";
   r.status = revision ? status : "DRAFT";
   if (date) saveRows_(d, r, p);
-  if (date && p.photo !== undefined) {
-    const blob = p.photo === "" ? null : photoBlob_(p.photo);
-    r.photoId = storePhoto ? storePhoto(r.photoId, blob) : p.photo;
-  }
+  if (date)
+    for (const suffix of ["", "2"]) {
+      const value = p["photo" + suffix],
+        key = "photoId" + suffix;
+      if (value === undefined) continue;
+      const blob = value === "" ? null : photoBlob_(value);
+      r[key] = storePhoto ? storePhoto(r[key], blob) : value;
+    }
   if (p.action === "submit") {
     r.status = revision ? "RESUBMITTED" : "SUBMITTED";
     r.signed = stamp_(u, at);

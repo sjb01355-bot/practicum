@@ -277,16 +277,20 @@ function paperHtml_(data) {
         break;
       case "DailyLogs":
         pages.push(...dailyPaper_(s));
-        if (s.photoId)
+        if (s.photos?.length)
           pages.push(
             paperStatus_(s) +
               "<h1>실습 활동 사진</h1><center>" +
               paperText_(s.table[2][1]) +
               " · " +
               paperText_(s.table[4][1]) +
-              '<p><img alt="실습 활동 사진" style="max-width:100%;max-height:190mm" src="' +
-              photoUrl_(s.photoId) +
-              '"></p></center>',
+              s.photos
+                .map(
+                  (id) =>
+                    `<p><img alt="실습 활동 사진" style="max-width:100%;max-height:${s.photos.length === 2 ? 90 : 190}mm" src="${photoUrl_(id)}"></p>`,
+                )
+                .join("") +
+              "</center>",
           );
         break;
       default:

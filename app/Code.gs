@@ -14,14 +14,16 @@ function load(token, selected) {
   });
 }
 function change(token, p) {
-  let oldId, created;
+  const oldIds = [],
+    created = [];
   const storePhoto = (previous, blob) => {
-    oldId = previous;
+    if (previous) oldIds.push(previous);
     if (!blob) return "";
-    created = folder_(DriveApp.getFolderById(prop_("ROOT")), "실습일지 사진")
+    const id = folder_(DriveApp.getFolderById(prop_("ROOT")), "실습일지 사진")
       .createFile(blob)
       .getId();
-    return created;
+    created.push(id);
+    return id;
   };
   try {
     const result = tx_((d) => {
@@ -29,16 +31,18 @@ function change(token, p) {
         r = dispatch_(d, u, p, now_(), storePhoto);
       audit_(d, u, p, r);
       return {
-        ...(r.kind === "DailyLogs" ? { photoId: r.photoId || "" } : {}),
+        ...(r.kind === "DailyLogs"
+          ? { photoId: r.photoId || "", photoId2: r.photoId2 || "" }
+          : {}),
         id: r.id,
         rev: r.rev || 0,
         status: r.status || "",
       };
     });
-    trashPhoto_(oldId);
+    oldIds.forEach(trashPhoto_);
     return result;
   } catch (err) {
-    trashPhoto_(created);
+    created.forEach(trashPhoto_);
     throw err;
   }
 }
