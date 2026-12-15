@@ -281,7 +281,8 @@ if (process.env.BROWSER_TEST)
     const errors = [];
     page.on("pageerror", (err) => errors.push(err.message));
     page.on("dialog", (dialog) => dialog.accept("검토 의견"));
-    let actor = a;
+    let actor = a,
+      failDraft = false;
     await page.exposeFunction("mockRpc", (name, token, p) => {
       if (name === "studentLogin") return "token";
       if (name === "load") return dashboard_(d, actor, p);
@@ -305,6 +306,7 @@ if (process.env.BROWSER_TEST)
         );
       }
       if (name === "change") {
+        if (failDraft && p.action === "draft") throw new Error("저장 실패");
         const r = dispatch_(d, actor, p, at);
         return { id: r.id, rev: r.rev, status: r.status };
       }
@@ -332,8 +334,30 @@ if (process.env.BROWSER_TEST)
       );
     await checkWidth();
     await click("[data-a=in]");
+    await page.evaluate(() => {
+      day = "2026-12-15";
+    });
     await click("[data-a=nav][data-id=실습일지]");
     await checkWidth();
+    const picker = page.locator('[name="day"]');
+    assert.equal(await picker.inputValue(), date);
+    assert.equal(await picker.getAttribute("max"), e.end);
+    await picker.fill("2027-07-02");
+    await page.waitForFunction(() => !busy);
+    await page.fill('[data-field="0"]', "둘째 날 기록");
+    await picker.fill("2027-08-01");
+    assert.equal(await picker.inputValue(), "2027-07-02");
+    failDraft = true;
+    await picker.fill(date);
+    await page.waitForFunction(() => !busy);
+    assert.equal(await picker.inputValue(), "2027-07-02");
+    assert.equal(await page.inputValue('[data-field="0"]'), "둘째 날 기록");
+    failDraft = false;
+    await picker.fill(date);
+    await page.waitForFunction(() => !busy);
+    assert.equal(await picker.inputValue(), date);
+    assert.equal(d.DailyLogs[0].date, "2027-07-02");
+    assert.equal(d.DailyLogs[0].answers[0], "둘째 날 기록");
     const clocks = page.locator("#rows select");
     assert.deepEqual(await clocks.evaluateAll((xs) => xs.map((x) => x.value)), [
       "09",
@@ -376,12 +400,12 @@ if (process.env.BROWSER_TEST)
     );
     await click("[data-a=dismiss]");
     await click("[data-a=submit]");
-    assert.equal(d.DailyLogs[0].status, "SUBMITTED");
+    assert.equal(d.DailyLogs.find((r) => r.date === date).status, "SUBMITTED");
     actor = staff;
     await click("[data-a=reload]");
     await click("[data-a=comment]");
     await click("[data-a=approve]");
-    assert.equal(d.DailyLogs[0].status, "APPROVED");
+    assert.equal(d.DailyLogs.find((r) => r.date === date).status, "APPROVED");
     actor = admin;
     await click("[data-a=reload]");
     await click("[data-id=관리]");

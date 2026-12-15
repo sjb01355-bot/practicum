@@ -311,6 +311,10 @@
   function record() {
     const log = kind === "DailyLogs",
       t = D.templates.find((x) => x.kind === kind);
+    if (log) {
+      if (day < D.e.start) day = D.e.start;
+      if (day > D.e.end) day = D.e.end;
+    }
     current = D.forms.find(
       (r) => r.kind === kind && (!log || r.date === day),
     ) || { rev: 0, answers: {}, status: "NOT_STARTED" };
@@ -415,7 +419,10 @@
       )
       .join("");
     return (
-      (log ? input("day", "실습일", day, "date") : "") +
+      (log
+        ? `<label>실습일<input name="day" type="date" required
+        min="${esc(D.e.start)}" max="${esc(D.e.end)}" value="${esc(day)}"></label>`
+        : "") +
       section(
         t.title,
         badge(r.status) +

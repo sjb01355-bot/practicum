@@ -205,7 +205,9 @@
     if (seq !== editSequence) return;
     dirty = false;
     $("#saved").textContent =
-      "저장 완료 · " + new Date().toLocaleTimeString("ko-KR");
+      "저장 완료 · " +
+      (p.kind === "DailyLogs" ? p.date + " · " : "") +
+      new Date().toLocaleTimeString("ko-KR");
     if (action === "submit") await refresh();
   }
   async function navigate(next) {
@@ -591,6 +593,16 @@
     if (x.closest("form") || x.closest("#editor")) return;
     const k = x.name,
       v = x.value;
+    if (k === "day") {
+      // Keep the picker bound to the open draft until its save succeeds.
+      const valid = v && x.validity.valid;
+      x.value = day;
+      if (!valid) {
+        if (x.min) message(`실습일은 ${x.min} ~ ${x.max} 사이에서 선택하세요.`);
+        return;
+      }
+      if (v === day) return;
+    }
     run(() =>
       navigate(async () => {
         if (k === "day") {
