@@ -1,0 +1,75 @@
+function doGet() {
+  return HtmlService.createTemplateFromFile("Index")
+    .evaluate()
+    .setTitle("실습 통합관리")
+    .addMetaTag("viewport", "width=device-width,initial-scale=1");
+}
+function include_(file) {
+  return HtmlService.createHtmlOutputFromFile(file).getContent();
+}
+function load(token, selected) {
+  return locked_(() => {
+    const d = read_();
+    return dashboard_(d, auth_(d, token), selected);
+  });
+}
+function change(token, p) {
+  return tx_((d) => {
+    const u = auth_(d, token),
+      r = dispatch_(d, u, p, now_());
+    audit_(d, u, p, r);
+    return { id: r.id, rev: r.rev || 0, status: r.status || "" };
+  });
+}
+function dispatch_(d, u, p, at) {
+  if (!p.e) return admin_(d, u, p);
+  const e = get_(d.Enrollments, p.e);
+  check_(allowed_(d, u, e));
+  if (p.action === "close") return close_(d, u, e, p, at);
+  const c = get_(d.Cohorts, e.cohort);
+  check_(
+    !e.closed && (c.active || u.role !== "STUDENT"),
+    "종결되었거나 운영 중이 아닙니다.",
+  );
+  if (p.action === "profile") {
+    check_(
+      u.role === "ADMIN" && date_(p.start) >= c.start && date_(p.end) <= c.end,
+    );
+    check_(
+      [...d.Attendance, ...d.DailyLogs]
+        .filter((r) => r.e === e.id)
+        .every((r) => r.date >= p.start && r.date <= p.end),
+      "기존 기록이 기간을 벗어납니다.",
+    );
+    const fields = {};
+    for (const k of [
+      "school",
+      "department",
+      "grade",
+      "phone",
+      "emergency",
+      "professor",
+    ])
+      fields[k] = text_(p[k]);
+    update_(get_(d.Students, e.student), { rev: +p.studentRev }, fields);
+    return update_(e, p, {
+      ...period_(p),
+      supervisor: text_(p.supervisor),
+      target: target_(p.target),
+    });
+  }
+  if (
+    [
+      "resetAttendance",
+      "in",
+      "out",
+      "absent",
+      "correct",
+      "confirm",
+      "accept",
+      "reject",
+    ].includes(p.action)
+  )
+    return attendance_(d, u, e, c, p, at);
+  return form_(d, u, e, c, p, at);
+}

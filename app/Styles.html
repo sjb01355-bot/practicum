@@ -1,0 +1,236 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #f2f6fc;
+    color: #142c50;
+    font:
+      16px/1.65 "Pretendard",
+      "Noto Sans KR",
+      sans-serif;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  aside {
+    background: #102c54;
+    color: white;
+    position: fixed;
+    width: 230px;
+    inset: 0 auto 0 0;
+    padding: 36px 20px;
+    overflow: auto;
+  }
+  strong {
+    font-size: 21px;
+  }
+  small {
+    display: block;
+    color: #526787;
+  }
+  aside small {
+    color: #b5ccef;
+  }
+  nav {
+    margin: 35px 0;
+  }
+  nav button,
+  aside button {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    border-radius: 9px;
+    padding: 10px 14px;
+    max-width: 100%;
+  }
+  button {
+    border: none;
+    background: #1459be;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    margin: 4px 4px 4px 0;
+  }
+  button:hover,
+  button.active {
+    background: #2570d8;
+    color: white;
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+  .light,
+  summary span {
+    background: #e6f0ff;
+    color: #154e99;
+  }
+  main {
+    margin-left: 230px;
+    padding: 30px 5%;
+    max-width: 1450px;
+  }
+  header,
+  .line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  section,
+  details,
+  dialog,
+  .card {
+    background: white;
+    border: 1px solid #dce5f1;
+    border-radius: 16px;
+    padding: 22px;
+    margin: 14px 0;
+  }
+  #loginBox {
+    max-width: 450px;
+    margin: 12vh auto;
+    padding: 35px;
+    box-shadow: 0 16px 55px #16386812;
+  }
+  input,
+  select,
+  textarea {
+    width: 100%;
+    background: white;
+    color: #142c50;
+    border: 1px solid #afc1d9;
+    display: block;
+  }
+  textarea {
+    min-height: 130px;
+    resize: vertical;
+  }
+  input[type="checkbox"] {
+    width: auto;
+    display: inline;
+    margin: 12px;
+  }
+  label {
+    display: block;
+    font-weight: 600;
+    margin: 10px 0;
+  }
+  h1 {
+    font-size: 28px;
+  }
+  h2 {
+    font-size: 20px;
+    margin: 8px 0;
+  }
+  p {
+    white-space: pre-wrap;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: bold;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+    gap: 12px;
+  }
+  .card {
+    margin: 0;
+    padding: 16px;
+  }
+  .card b {
+    display: block;
+    font-size: 24px;
+    color: #1459be;
+  }
+  .tag {
+    display: inline-block;
+    background: #e2f5f1;
+    color: #116152;
+    font-size: 14px;
+    padding: 3px 10px;
+    border-radius: 20px;
+  }
+  .warn {
+    background: #fff0d7;
+    color: #814408;
+  }
+  progress {
+    width: 100%;
+    accent-color: #1360cc;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 2fr auto;
+    gap: 6px;
+    margin: 8px 0;
+  }
+  #notice:not(:empty) {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    background: #102c54;
+    color: white;
+    padding: 12px 20px;
+    border-radius: 10px;
+    max-width: 94%;
+  }
+  dialog {
+    width: min(850px, 94vw);
+    margin: auto;
+  }
+  dialog::backdrop {
+    background: #0c285780;
+  }
+  :focus-visible {
+    outline: 3px solid #f58714;
+    outline-offset: 2px;
+  }
+  @media (max-width: 780px) {
+    aside {
+      position: static;
+      width: auto;
+      padding: 16px;
+    }
+    nav {
+      margin: 10px 0;
+      display: flex;
+      overflow: auto;
+    }
+    aside button {
+      width: auto;
+      white-space: nowrap;
+    }
+    main {
+      margin: 0;
+      padding: 16px;
+    }
+    section,
+    details {
+      padding: 14px;
+    }
+    .grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+    }
+    .row {
+      grid-template-columns: 1fr;
+    }
+    #loginBox {
+      margin: 7vh 12px;
+    }
+  }
+</style>

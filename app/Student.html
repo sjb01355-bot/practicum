@@ -1,0 +1,335 @@
+<script>
+  function progress(x) {
+    const percent = Math.round((100 * x.done) / x.target);
+    return (
+      "<p>인정 " +
+      hours(x.done) +
+      " · 대기 " +
+      hours(x.pending) +
+      " · 잔여 " +
+      hours(x.left) +
+      " · " +
+      percent +
+      '%</p><progress aria-label="실습 진행률" max="100" value="' +
+      percent +
+      '"></progress>'
+    );
+  }
+  function punches(x) {
+    return student && !x.closed && (!x.today || x.today.status === "OPEN")
+      ? btn(x.today ? "out" : "in", x.today ? "퇴근하기" : "출근하기")
+      : "";
+  }
+  function home() {
+    const x = by(D.students, D.e.id),
+      s = D.profile;
+    return (
+      section(
+        x.name + " · " + by(D.cohorts, x.cohort).name,
+        esc(
+          [
+            s.no,
+            D.header.school,
+            s.professor,
+            D.header.period,
+            x.supervisor,
+            s.phone,
+            s.emergency,
+          ].join(" · "),
+        ) +
+          progress(x) +
+          punches(x),
+      ) +
+      (admin && !x.closed
+        ? form(
+            "profile",
+            "실습생 정보 편집",
+            fields(
+              {
+                school: "학교",
+                department: "학과",
+                grade: "학년",
+                phone: "연락처",
+                emergency: "긴급연락처",
+                professor: "실습지도교수",
+              },
+              s,
+            ) +
+              fields({ supervisor: "실습지도자" }, x) +
+              input("target", "목표시간", x.target / 60, "number") +
+              period(x) +
+              input("studentRev", "정보 버전", s.rev, "hidden"),
+            x.id,
+            x.rev,
+          )
+        : "") +
+      section(
+        "오늘의 일정",
+        D.schedules
+          .filter((a) => a.cohort === x.cohort && a.date === D.today)
+          .map(
+            (a) =>
+              "<p>" +
+              esc([a.from, a.to, a.activity, a.place].join(" · ")) +
+              "</p>",
+          )
+          .join("") || "등록된 일정이 없습니다.",
+      ) +
+      cards({
+        "미제출 일지": x.unsubmitted,
+        "검토 대기": x.waiting,
+        "수정 요청": D.forms.filter((r) => r.status === "REVISION_REQUESTED")
+          .length,
+      }) +
+      section(
+        "과제 및 작성 기간",
+        Object.entries(titles)
+          .map(([k, t]) => {
+            const w = D.windows.find(
+              (y) => y.cohort === x.cohort && y.kind === k,
+            );
+            return (
+              "<p>" +
+              btn("open", t, k, "light") +
+              (x.tasks[k] ? badge(x.tasks[k]) : "") +
+              " " +
+              (w ? esc(w.start + " ~ " + w.end) : "기간 제한 없음") +
+              "</p>"
+            );
+          })
+          .join(""),
+      ) +
+      section(
+        "문서 및 지도 의견",
+        D.forms
+          .slice()
+          .sort((a, b) => b.updated.localeCompare(a.updated))
+          .map(
+            (r) =>
+              "<p>" +
+              btn("record", titles[r.kind] + " " + r.date, r.id, "light") +
+              badge(r.status) +
+              " " +
+              esc(r.reason) +
+              " " +
+              esc(r.comments.at(-1)?.body) +
+              "</p>",
+          )
+          .join("") || "작성한 문서가 없습니다.",
+      ) +
+      section(
+        "실습기록철",
+        btn("pdf", "전체 PDF", "all") +
+          btn("pdf", "일지 모음", "DailyLogs") +
+          btn("pdf", "출근부", "Attendance"),
+      ) +
+      section(
+        x.closed ? "종결 완료" : "종결 전 확인",
+        esc(x.missing.join(" · ") || "조건 충족") +
+          (admin
+            ? form(
+                "close",
+                x.closed ? "열람 권한 변경" : "실습 종결",
+                input("reason", "예외 종결 사유") +
+                  input("view", "종결 후 조회", x.view ?? true, "checkbox") +
+                  input("download", "다운로드", x.download ?? true, "checkbox"),
+                x.id,
+                x.rev,
+              )
+            : ""),
+      )
+    );
+  }
+  function attendance() {
+    return (
+      punches(by(D.students, D.e.id)) +
+      btn("pdf", "출근부 PDF", "Attendance") +
+      (!student && !D.e.closed
+        ? form(
+            "absent",
+            "결근 등록",
+            input("date", "실습일", D.today, "date") + input("reason", "사유"),
+          )
+        : "") +
+      D.attendance
+        .slice()
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((a) => {
+          const req = D.requests.filter((x) => x.att === a.id),
+            pending = req.some((x) => x.status === "PENDING");
+          let buttons = "";
+          if (!D.e.closed && !pending) {
+            if (student || admin)
+              buttons += form(
+                "correct",
+                "출퇴근 정정 요청",
+                times(a) +
+                  input("rest", "휴게(분)", a.rest, "number") +
+                  input("absent", "결근", false, "checkbox") +
+                  input("reason", "사유"),
+                a.id,
+                a.rev,
+              );
+            if (admin && a.status === "APPROVED")
+              buttons += btn("resetAttendance", "확인 해제", a.id);
+            if (!student && a.status === "WAIT")
+              buttons += btn("confirm", "출근부 확인", a.id);
+          }
+          return section(
+            a.date + " · " + a.from + " – " + a.to + " · " + hours(a.minutes),
+            badge(a.status) +
+              (a.absent ? " 결근" : "") +
+              (a.late ? " 지각" : "") +
+              (a.early ? " 조퇴" : "") +
+              " " +
+              esc(a.reason) +
+              "<p>실습생 " +
+              mark(a.signed) +
+              " · 지도자 " +
+              mark(a.confirmed) +
+              "</p>" +
+              req
+                .map(
+                  (q) =>
+                    "<p>" +
+                    badge(q.status) +
+                    " " +
+                    esc(
+                      [
+                        q.before.from,
+                        q.before.to,
+                        "→",
+                        q.proposed.absent ? "결근" : q.proposed.from,
+                        q.proposed.to,
+                        "휴게",
+                        q.proposed.rest,
+                        q.reason,
+                        q.note,
+                      ].join(" "),
+                    ) +
+                    " " +
+                    mark(q.by) +
+                    (!student && !D.e.closed && q.status === "PENDING"
+                      ? btn("accept", "승인", q.id) +
+                        btn("reject", "반려", q.id)
+                      : "") +
+                    "</p>",
+                )
+                .join("") +
+              buttons,
+          );
+        })
+        .join("")
+    );
+  }
+  function planRow(r) {
+    return (
+      '<div class="row"><input aria-label="시간" value="' +
+      esc(r.time) +
+      '"><input aria-label="계획일정" value="' +
+      esc(r.plan) +
+      '">' +
+      btn("remove", "삭제", "", "light") +
+      "</div>"
+    );
+  }
+  function record() {
+    const log = kind === "DailyLogs",
+      t = D.templates.find((x) => x.kind === kind);
+    current = D.forms.find(
+      (r) => r.kind === kind && (!log || r.date === day),
+    ) || { rev: 0, answers: {}, status: "NOT_STARTED" };
+    const r = current,
+      h = r.header || D.header,
+      editable =
+        student &&
+        !D.e.closed &&
+        ["NOT_STARTED", "DRAFT", "REVISION_REQUESTED"].includes(r.status);
+    const rows =
+      r.rows ||
+      D.schedules
+        .filter((x) => x.date === day && x.cohort === D.e.cohort)
+        .map((x) => ({ time: x.from + "–" + x.to, plan: x.activity }));
+    const groups = [];
+    for (const f of t.fields) {
+      if (!f.level) groups.push([]);
+      groups.at(-1).push(f);
+    }
+    const body = groups
+      .map(
+        (g) =>
+          "<details open><summary>" +
+          esc(g[0].label) +
+          "</summary>" +
+          g
+            .map((f) => {
+              const label = esc(f.label),
+                v = esc(r.answers[f.index]);
+              if (!f.input) return f.level ? "<h3>" + label + "</h3>" : "";
+              return (
+                "<label>" +
+                (f.level ? label : "") +
+                (f.label === "실습평가일"
+                  ? '<input type="date" value="' + v + '"'
+                  : '<textarea maxlength="20000"') +
+                ' aria-label="' +
+                label +
+                '" data-field="' +
+                f.index +
+                '">' +
+                (f.label === "실습평가일" ? "" : v + "</textarea>") +
+                "</label>"
+              );
+            })
+            .join("") +
+          "</details>",
+      )
+      .join("");
+    return (
+      (log ? input("day", "실습일", day, "date") : "") +
+      section(
+        t.title,
+        badge(r.status) +
+          " " +
+          esc(r.reason) +
+          "<p>" +
+          esc(
+            [
+              h.name,
+              h.school,
+              h.agency,
+              h.address,
+              h.phone,
+              h.period,
+              h.supervisor,
+              h.professor,
+            ].join(" · "),
+          ) +
+          '</p><b>이용인의 개인정보와 민감정보를 기재하지 마세요.</b><p id="completion"></p><small id="saved"></small>',
+      ) +
+      '<fieldset id="editor" style="border:0;padding:0;min-width:0" ' +
+      (editable ? "" : "disabled") +
+      ">" +
+      (log
+        ? section(
+            "실습 일과표",
+            '<div id="rows">' +
+              rows.map(planRow).join("") +
+              "</div>" +
+              btn("add", "행 추가"),
+          )
+        : "") +
+      body +
+      "</fieldset>" +
+      (editable
+        ? btn("draft", "임시저장") +
+          btn("preview", "미리보기") +
+          btn("submit", r.status === "REVISION_REQUESTED" ? "재제출" : "제출")
+        : "") +
+      (r.id
+        ? review(r) +
+          (!student || r.status === "APPROVED" ? btn("single", "문서 PDF") : "")
+        : "")
+    );
+  }
+</script>

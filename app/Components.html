@@ -1,0 +1,113 @@
+<script>
+  const $ = (s) => document.querySelector(s),
+    esc = (v) =>
+      String(v ?? "").replace(
+        /[&<>"']/g,
+        (c) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[c],
+      );
+  const states = {
+    BEFORE: "기간 전",
+    NOT_STARTED: "미작성",
+    DRAFT: "임시저장",
+    SUBMITTED: "제출 완료",
+    REVISION_REQUESTED: "수정 요청",
+    RESUBMITTED: "재제출",
+    APPROVED: "최종 확인",
+    OPEN: "출근 중",
+    WAIT: "확인 대기",
+    PENDING: "정정 대기",
+    REJECTED: "반려",
+  };
+  const badge = (s) =>
+    '<span class="tag ' +
+    (["REVISION_REQUESTED", "REJECTED", "WAIT"].includes(s) ? "warn" : "") +
+    '">' +
+    esc(states[s] || s) +
+    "</span>";
+  const btn = (a, label, id = "", cls = "") =>
+    '<button type="button" class="' +
+    cls +
+    '" data-a="' +
+    a +
+    '" data-id="' +
+    esc(id) +
+    '">' +
+    esc(label) +
+    "</button>";
+  const input = (k, label, v = "", type = "text") =>
+    "<label>" +
+    esc(label) +
+    '<input name="' +
+    k +
+    '" type="' +
+    type +
+    '" value="' +
+    esc(v) +
+    '" ' +
+    (type === "checkbox" && v ? "checked" : "") +
+    "></label>";
+  const select = (k, label, items, v) =>
+    "<label>" +
+    label +
+    '<select id="' +
+    k +
+    '" name="' +
+    k +
+    '">' +
+    items
+      .map(
+        (x) =>
+          '<option value="' +
+          esc(x.id) +
+          '" ' +
+          (x.id === v ? "selected" : "") +
+          ">" +
+          esc(x.name) +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>";
+  const grid = (s) => '<div class="grid">' + s + "</div>",
+    section = (t, s) => "<section><h2>" + esc(t) + "</h2>" + s + "</section>";
+  const cards = (o) =>
+    grid(
+      Object.entries(o)
+        .map(
+          ([k, v]) =>
+            '<div class="card">' + esc(k) + "<b>" + esc(v) + "</b></div>",
+        )
+        .join(""),
+    );
+  const mark = (s) => (s ? esc(s.name + " · " + s.at) : "미확인"),
+    hours = (n) => Math.floor(n / 60) + "시간 " + (n % 60) + "분";
+  const form = (a, title, body, id = "", rev = 0) =>
+    "<details><summary>" +
+    esc(title) +
+    '</summary><form data-action="' +
+    a +
+    '" data-id="' +
+    id +
+    '" data-rev="' +
+    rev +
+    '">' +
+    grid(body) +
+    "<button>저장</button></form></details>";
+  const fields = (obj, data = {}) =>
+    Object.entries(obj)
+      .map(([key, title]) => input(key, title, data[key]))
+      .join("");
+  const period = (r = {}) =>
+    input("start", "시작일", r.start, "date") +
+    input("end", "종료일", r.end, "date");
+  const times = (r = {}) =>
+    input("from", "시작", r.from || "09:00", "time") +
+    input("to", "종료", r.to || "18:00", "time");
+  const by = (arr, id) => arr.find((x) => x.id === id);
+</script>

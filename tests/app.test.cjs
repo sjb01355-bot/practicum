@@ -1,0 +1,410 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs"),
+  vm = require("node:vm");
+const app = "app/",
+  read = (f) => fs.readFileSync(app + f, "utf8");
+const cache = new Map();
+let mail;
+const context = vm.createContext({
+  Utilities: {
+    getUuid: require("node:crypto").randomUUID,
+    formatDate: () => at,
+  },
+  DriveApp: { getFileById: () => ({ moveTo() {} }), getFolderById: () => ({}) },
+  DocumentApp: {
+    ParagraphHeading: {},
+    create: () => ({
+      getBody: () => ({ appendParagraph: () => ({ setHeading() {} }) }),
+      getId: () => 1,
+      saveAndClose() {},
+    }),
+  },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: () => "" }) },
+  CacheService: {
+    getScriptCache: () => ({
+      get: (k) => cache.get(k),
+      put: (k, v) => cache.set(k, v),
+      remove: (k) => cache.delete(k),
+    }),
+  },
+  MailApp: { sendEmail: (to, subject, msg) => (mail = msg) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+});
+vm.runInContext(
+  fs
+    .readdirSync(app)
+    .filter((f) => f.endsWith(".gs"))
+    .map(read)
+    .join("\n"),
+  context,
+);
+const { tables_, dispatch_, add_, seed_, dashboard_, printData_ } = context;
+const originalRead = context.read_;
+const at = "2027-07-01 09:00:00",
+  date = at.slice(0, 10);
+function fixture() {
+  const d = Object.fromEntries(tables_().map((n) => [n, []]));
+  const admin = add_(d.Users, {
+    name: "관리",
+    role: "ADMIN",
+    active: true,
+    email: "admin@example.org",
+  });
+  const run = (user, p, t = at) => dispatch_(d, user, p, t);
+  add_(d.Settings, { name: "센터", address: "주소", phone: "번호" });
+  const type = run(admin, { action: "type", name: "사회복지현장실습" });
+  const cohort = run(admin, {
+    action: "cohort",
+    type: type.id,
+    name: "여름",
+    start: date,
+    end: "2027-07-31",
+    from: "09:00",
+    to: "18:00",
+    rest: 60,
+    target: 8,
+    active: true,
+    supervisor: "선생님",
+    manager: "담당자",
+  });
+  const user = (name, role) =>
+    run(admin, {
+      action: "account",
+      role,
+      name,
+      email: name + "@example.org",
+      cohort: cohort.id,
+      no: name,
+      phone: "번호",
+      school: "대학교",
+      grade: "학년",
+      department: "복지",
+      emergency: "긴급",
+      professor: "교수",
+    });
+  const staff = user("staff", "STAFF"),
+    staff2 = user("other", "STAFF");
+  for (const s of [staff, staff2])
+    run(admin, { action: "scope", user: s.id, cohort: cohort.id });
+  const e = user("a", "STUDENT"),
+    b = user("b", "STUDENT"),
+    a = d.Users.find((x) => x.id === e.user);
+  run(admin, {
+    action: "schedule",
+    cohort: cohort.id,
+    date,
+    from: "09:00",
+    to: "18:00",
+    activity: "교육",
+    note: "",
+    place: "",
+    staff: "",
+    team: "",
+  });
+  const send = (u, action, p = {}, t) =>
+    run(u, { action, date, e: e.id, ...p }, t);
+  const log = {
+    kind: "DailyLogs",
+    rev: 0,
+    answers: { 0: "<img src=x>", 1: "=SUM(A1)" },
+    rows: [{ time: "09:00", plan: "교육" }],
+  };
+  return { a, b, e, staff, staff2, d, admin, send, run, log, type, cohort };
+}
+test("22 sheets and idempotent field definitions, second type preserves old records", () => {
+  const { d, type, run, admin, e } = fixture();
+  assert.equal(tables_().length, 22);
+  seed_(d, type);
+  assert.equal(d.FormTemplates.length, 5);
+  assert.deepEqual(
+    Array.from(
+      d.FormTemplates,
+      (t) => d.FormFields.filter((f) => f.template === t.id && f.input).length,
+    ),
+    [0, 4, 19, 9, 30],
+  );
+  run(admin, { action: "type", name: "평생교육사 실습" });
+  assert.equal(d.FormTemplates.length, 10);
+  assert.equal(d.Enrollments[0].id, e.id);
+});
+test("student isolation and revoked staff permissions", () => {
+  const { d, a, b, admin, staff, run, send } = fixture();
+  assert.throws(() => dashboard_(d, a, b.id));
+  assert.throws(() => send(a, "in", { e: b.id }));
+  assert.throws(() => printData_(d, a, { e: b.id, kind: "Attendance" }));
+  assert.throws(() => run(a, { action: "backup" }));
+  const scope = d.UserScopes[0];
+  run(admin, { action: "scope", ...scope });
+  assert.throws(() => send(staff, "absent", { reason: "결석" }));
+  assert.equal(dashboard_(d, staff).students.length, 0);
+});
+test("server time, duplicates, 480 minutes, correction audit, confirmation", () => {
+  const { a, d, staff, send, e } = fixture();
+  const r = send(a, "in");
+  assert.throws(() => send(a, "in"));
+  assert.throws(() => send(a, "out", { rev: 1 }));
+  send(a, "out", { rev: 1 }, date + " 18:00:00");
+  assert.equal(r.minutes, 480);
+  assert.throws(() => send(a, "out", { rev: 2 }));
+  assert.equal(context.summary_(d, e, date).pending, 480);
+  send(a, "correct", {
+    rev: 2,
+    from: "09:15",
+    to: "18:00",
+    rest: 60,
+    reason: "정정",
+  });
+  const q = d.AttendanceRequests[0];
+  assert.equal(r.from, "09:00");
+  assert.throws(() => send(a, "accept", { rev: 3, request: q.id }));
+  send(staff, "accept", { rev: 3, request: q.id });
+  assert.equal(q.before.from, "09:00");
+  assert.equal(r.originalIn, at);
+  assert.equal(q.by.id, staff.id);
+  send(staff, "confirm", { rev: 4 });
+  assert.equal(context.summary_(d, e, date).done, 465);
+});
+test("draft restore, submission lock, revision and staff race", () => {
+  const { a, d, e, staff, staff2, admin, send, log } = fixture();
+  const r = send(a, "draft", log);
+  assert.throws(() => send(a, "draft", log));
+  assert.equal(d.DailyLogs.length, 1);
+  d.Schedules[0].activity = "변경";
+  assert.equal(dashboard_(d, a, e.id).forms[0].rows[0].plan, "교육");
+  const act = (u, action, reason = "사유") =>
+    send(u, action, { ...log, rev: r.rev, reason });
+  act(a, "submit");
+  assert.throws(() => act(a, "draft"));
+  assert.throws(() => act(a, "comment"));
+  act(staff, "revise");
+  act(a, "draft");
+  act(a, "submit");
+  assert.equal(r.status, "RESUBMITTED");
+  act(staff, "comment");
+  act(staff2, "comment");
+  const rev = r.rev;
+  act(staff2, "approve");
+  assert.throws(() => send(staff, "approve", { ...log, rev }));
+  assert.equal(r.confirmed.id, staff2.id);
+  assert.equal(r.confirmed.at, at);
+  const pdf = printData_(d, a, { e: e.id, kind: "DailyLogs" });
+  assert.equal(pdf.sections[0].grid[1][1], "교육");
+  assert.throws(() => act(staff, "unlock"));
+  act(admin, "unlock");
+  assert.throws(() => printData_(d, a, { e: e.id, kind: "DailyLogs" }));
+});
+test("five print sections, narrative fields, completion and restricted closure", () => {
+  const { a, d, e, staff, admin, send, log } = fixture();
+  send(a, "in");
+  send(a, "out", { rev: 1 }, date + " 18:00:00");
+  send(staff, "confirm", { rev: 2 });
+  for (const t of d.FormTemplates.slice(1)) {
+    const answers = Object.fromEntries(
+      d.FormFields.filter((f) => f.template === t.id && f.input).map((f) => [
+        f.index,
+        f.label === "실습평가일" ? date : "문단".repeat(1000),
+      ]),
+    );
+    const r = send(a, "submit", { ...log, kind: t.kind, answers });
+    send(staff, "approve", { kind: t.kind, rev: r.rev });
+  }
+  const result = printData_(d, a, { kind: "all", e: e.id });
+  assert.equal(result.sections.length, 5);
+  for (const section of result.sections.slice(1)) {
+    const json = JSON.stringify([section.body, section.table]);
+    for (const f of section.template.fields)
+      assert.ok(json.includes(f.label), f.label);
+  }
+  assert.equal(context.summary_(d, e, date).missing.length, 0);
+  send(admin, "close", { rev: 1, view: false });
+  assert.throws(() => dashboard_(d, a, e.id));
+});
+test("one-time login code and session revocation", () => {
+  const { d, a } = fixture();
+  context.read_ = () => d;
+  context.requestCode(a.email);
+  const code = mail.match(/[a-f0-9]{8}/)[0];
+  const token = context.login(a.email, code);
+  assert.throws(() => context.login(a.email, code));
+  assert.equal(context.auth_(d, token).id, a.id);
+  a.active = false;
+  assert.throws(() => context.auth_(d, token));
+});
+const html = read("Index.html").replace(
+  /<\?!= include_\('(\w+)'\) \?>/g,
+  (_, n) => read(n + ".html"),
+);
+test("client scripts parse as one page", () =>
+  new vm.Script(
+    [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((x) => x[1])
+      .join("\n"),
+  ));
+if (process.env.DOM_TEST)
+  test("student and admin DOM workflows", async () => {
+    const { JSDOM } = require("jsdom");
+    const { d, a, admin, staff, send, log } = fixture();
+    send(a, "draft", log);
+    const dom = new JSDOM(html, { runScripts: "dangerously" });
+    const w = dom.window;
+    w.mock = dashboard_(d, a);
+    w.eval("rpc=async()=>window.mock; refresh()");
+    await new Promise((r) => setImmediate(r));
+    for (const page of [
+      "홈",
+      "일정",
+      "출근부",
+      "실습일지",
+      "실습기관 분석 보고서",
+      "실습 중간평가서",
+      "실습 종결평가서",
+    ]) {
+      w.eval(
+        "page='" +
+          page +
+          "';kind=Object.keys(titles).find(k=>titles[k]===page)||kind;render()",
+      );
+      assert.equal(w.document.querySelector("h1#heading").textContent, page);
+      assert.equal(w.document.querySelectorAll("img").length, 0);
+    }
+    for (const u of [admin, staff]) {
+      w.mock = dashboard_(d, u);
+      await w.eval("refresh()");
+      for (const name of u === admin
+        ? ["현황", "관리", "홈", "일정"]
+        : ["현황", "실습일지"])
+        w.eval("page='" + name + "';render()");
+    }
+    dom.window.close();
+  });
+if (process.env.BROWSER_TEST)
+  test("Chromium 375px and desktop: login, draft recovery, submission and approval", async (t) => {
+    const browser = await require("playwright-core").chromium.launch({
+      executablePath: process.env.CHROME || "/usr/bin/chromium",
+    });
+    t.after(() => browser.close());
+    const { d, a, staff, admin, e, send } = fixture();
+    const page = await browser.newPage({
+      viewport: { width: 375, height: 800 },
+    });
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("dialog", (dialog) => dialog.accept("검토 의견"));
+    let actor = a;
+    await page.exposeFunction("mockRpc", (name, token, p) => {
+      if (name === "login") return "token";
+      if (name === "load") return dashboard_(d, actor, p);
+      if (name === "change") {
+        const r = dispatch_(d, actor, p, at);
+        return { id: r.id, rev: r.rev, status: r.status };
+      }
+      return null;
+    });
+    await page.setContent(html);
+    await page.evaluate(() => {
+      rpc = window.mockRpc;
+    });
+    const click = async (s) => {
+      await page.locator(s).first().click();
+      await page.waitForFunction(() => !busy);
+    };
+    await page.fill("[name=email]", a.email);
+    await page.fill("[name=code]", "12345678");
+    await click("#sign button:not([type])");
+    const checkWidth = async () =>
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        await page.evaluate(
+          () => document.documentElement.scrollWidth + " " + innerWidth,
+        ),
+      );
+    await checkWidth();
+    await click("[data-a=in]");
+    await click("[data-a=nav][data-id=실습일지]");
+    await checkWidth();
+    await page.fill('[data-field="0"]', "오늘의 세부 내용");
+    await page.fill('[data-field="1"]', "배운 점");
+    await page.waitForFunction(() =>
+      document.querySelector("#saved").textContent.includes("완료"),
+    );
+    await click("[data-a=reload]");
+    assert.equal(await page.inputValue('[data-field="0"]'), "오늘의 세부 내용");
+    await click("[data-a=preview]");
+    await click("[data-a=dismiss]");
+    await click("[data-a=submit]");
+    assert.equal(d.DailyLogs[0].status, "SUBMITTED");
+    actor = staff;
+    await click("[data-a=reload]");
+    await click("[data-a=comment]");
+    await click("[data-a=approve]");
+    assert.equal(d.DailyLogs[0].status, "APPROVED");
+    actor = admin;
+    await click("[data-a=reload]");
+    await click("[data-id=관리]");
+    await checkWidth();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await click("[data-id=현황]");
+    await checkWidth();
+    assert.deepEqual(errors, []);
+  });
+test("schedule window, invalid dates, staff scope and exceptional closure", () => {
+  const { a, d, e, staff, admin, send, run, log } = fixture();
+  run(admin, {
+    action: "window",
+    kind: "DailyLogs",
+    cohort: e.cohort,
+    start: "2027-07-03",
+    end: "2027-07-04",
+  });
+  assert.throws(() => send(a, "draft", log));
+  assert.throws(() => context.date_("2027-02-29"));
+  assert.throws(() => send(staff, "close", { rev: 1, reason: "불가" }));
+  assert.throws(() => send(admin, "close", { rev: 1 }));
+  send(admin, "close", {
+    rev: 1,
+    reason: "증빙 별도 확인",
+    view: true,
+    download: false,
+  });
+  assert.throws(() => send(a, "in"));
+  assert.throws(() => printData_(d, a, { e: e.id, kind: "all" }));
+  assert.equal(dashboard_(d, a, e.id).e.exception, "증빙 별도 확인");
+});
+test("Sheets batch model, append/update and long Korean text round trip", () => {
+  const tables = context.tables_(),
+    store = tables.map(() => []);
+  context.prop_ = (k) =>
+    k === "SHEETS"
+      ? JSON.stringify(Object.fromEntries(tables.map((n, i) => [n, i])))
+      : "db";
+  context.Sheets = {
+    Spreadsheets: {
+      Values: {
+        batchGet: () => ({ valueRanges: store.map((values) => ({ values })) }),
+      },
+      batchUpdate: ({ requests }) => {
+        for (const r of requests) {
+          const x = r.appendCells || r.updateCells;
+          const cells = x.rows[0].values.map(
+            (v) => v.userEnteredValue.stringValue,
+          );
+          if (r.appendCells) store[x.sheetId].push(cells);
+          else store[x.range.sheetId][x.range.startRowIndex - 1] = cells;
+        }
+      },
+    },
+  };
+  context.read_ = originalRead;
+  const body = "=1+1" + "한글😃".repeat(30000);
+  context.tx_((d) => add_(d.DailyLogs, { body }));
+  assert.equal(context.read_().DailyLogs[0].body, body);
+  context.tx_((d) =>
+    context.update_(d.DailyLogs[0], { rev: 1 }, { body: "수정" }),
+  );
+  assert.equal(context.read_().DailyLogs[0].body, "수정");
+  assert.equal(context.read_().DailyLogs.length, 1);
+});

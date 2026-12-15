@@ -1,0 +1,63 @@
+<script>
+  function overview() {
+    const list = filtered().filter(
+      (x) => !filter.person || x.id === filter.person,
+    );
+    const count = (fn) => list.filter(fn).length,
+      total = (k) => list.reduce((n, x) => n + x[k], 0);
+    return (
+      cards({
+        실습생: list.length,
+        진행: count((x) => !x.closed && x.start <= D.today && x.end >= D.today),
+        "오늘 출석": count((x) => x.today?.from),
+        미출근: count((x) => x.scheduled && !x.today),
+        미퇴근: count((x) => x.today?.status === "OPEN"),
+        지각: count((x) => x.today?.late),
+        조퇴: count((x) => x.today?.early),
+        결근: count((x) => x.today?.absent),
+        "정정 요청": total("requests"),
+        "미제출 일지": total("unsubmitted"),
+        "검토 대기 일지": total("waiting"),
+        종결: count((x) => x.closed),
+        수료: count((x) => x.closed && !x.exception),
+      }) +
+      (admin ? btn("batch", "선택 범위 기록철 일괄 보관") : "") +
+      list
+        .map((x) =>
+          section(
+            x.name + " · " + by(D.cohorts, x.cohort).name,
+            progress(x) +
+              Object.entries(x.tasks)
+                .map(([k, v]) => titles[k] + " " + badge(v))
+                .join(" ") +
+              btn("person", "상세 보기", x.id),
+          ),
+        )
+        .join("")
+    );
+  }
+  function review(r) {
+    const notes = (r.comments || [])
+      .map((x) => "<p>" + mark(x.author) + "<br>" + esc(x.body) + "</p>")
+      .join("");
+    let actions = "";
+    if (!student && !D.e.closed) {
+      if (["SUBMITTED", "RESUBMITTED"].includes(r.status))
+        actions =
+          (r.kind === "DailyLogs" ? btn("comment", "슈퍼비전 작성") : "") +
+          btn("revise", "수정 요청") +
+          btn("approve", "최종 확인");
+      if (admin && r.status === "APPROVED")
+        actions = btn("unlock", "확인 해제");
+    }
+    return section(
+      "검토 이력",
+      "제출 " +
+        mark(r.signed) +
+        "<br>확인 " +
+        mark(r.confirmed) +
+        notes +
+        actions,
+    );
+  }
+</script>

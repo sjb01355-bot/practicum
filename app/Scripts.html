@@ -1,0 +1,449 @@
+<script>
+  let saving = null,
+    editSequence = 0;
+  let token = "",
+    D,
+    admin,
+    student,
+    page = "홈",
+    day = "",
+    range = "day",
+    filter = {},
+    kind = "DailyLogs",
+    current,
+    dirty = false,
+    timer,
+    busy = false,
+    noticeTimer;
+  const titles = {
+    DailyLogs: "실습일지",
+    AgencyReports: "실습기관 분석 보고서",
+    MidEvaluations: "실습 중간평가서",
+    FinalEvaluations: "실습 종결평가서",
+  };
+  function message(text) {
+    clearTimeout(noticeTimer);
+    $("#notice").textContent = text;
+    if (text)
+      noticeTimer = setTimeout(() => ($("#notice").textContent = ""), 7000);
+  }
+  function rpc(name, ...args) {
+    return new Promise((resolve, reject) =>
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)
+        [name](...args),
+    );
+  }
+  function filtered() {
+    return D.students.filter((x) => {
+      const c = by(D.cohorts, x.cohort);
+      return (
+        (!filter.year || filter.year === c.year) &&
+        (!filter.type || filter.type === c.type) &&
+        (!filter.cohort || filter.cohort === c.id) &&
+        (!filter.search || x.name.includes(filter.search))
+      );
+    });
+  }
+  function render() {
+    const pages = [
+      ...(student ? [] : ["현황"]),
+      "홈",
+      "일정",
+      "출근부",
+      ...Object.values(titles),
+      ...(admin ? ["관리"] : []),
+    ];
+    $("#nav").innerHTML = pages
+      .map((x) => btn("nav", x, x, x === page ? "active" : ""))
+      .join("");
+    $("#who").textContent =
+      D.me.name +
+      " · " +
+      { ADMIN: "관리자", STAFF: "지도 직원", STUDENT: "실습생" }[D.me.role];
+    const all = [{ id: "", name: "전체" }],
+      list = filtered();
+    $("#filters").innerHTML = grid(
+      (student
+        ? ""
+        : select(
+            "year",
+            "연도",
+            all.concat(
+              [...new Set(D.cohorts.map((c) => c.year))].map((id) => ({
+                id,
+                name: id,
+              })),
+            ),
+            filter.year,
+          ) +
+          select("type", "유형", all.concat(D.types), filter.type) +
+          select("cohort", "실습 기수", all.concat(D.cohorts), filter.cohort) +
+          input("search", "이름 검색", filter.search)) +
+        select(
+          "person",
+          "실습생",
+          (page === "현황" ? all : []).concat(
+            list.map((x) => ({
+              id: x.id,
+              name: x.name + " · " + by(D.cohorts, x.cohort).name,
+            })),
+          ),
+          page === "현황" ? filter.person : D.e?.id,
+        ),
+    );
+    $("#heading").textContent = page;
+    $("#content").innerHTML =
+      page === "현황"
+        ? overview()
+        : page === "관리" && admin
+          ? adminPage()
+          : page === "일정"
+            ? timetable()
+            : !D.e || !by(list, D.e.id)
+              ? section(
+                  "실습생 선택",
+                  "조건에 맞는 실습생을 선택하거나 등록하세요.",
+                )
+              : page === "홈"
+                ? home()
+                : page === "출근부"
+                  ? attendance()
+                  : record();
+    completion();
+  }
+  async function refresh(id = D?.e?.id) {
+    D = await rpc("load", token, id || "");
+    admin = D.me.role === "ADMIN";
+    student = D.me.role === "STUDENT";
+    if (!day) {
+      day = D.today;
+      page = student ? "홈" : "현황";
+    }
+    $("#loginBox").hidden = true;
+    $("#shell").hidden = false;
+    render();
+  }
+  function collect() {
+    const answers = {};
+    document
+      .querySelectorAll("[data-field]")
+      .forEach((x) => (answers[x.dataset.field] = x.value));
+    const rows = Array.from(document.querySelectorAll("#rows .row"), (r) => ({
+      time: r.children[0].value,
+      plan: r.children[1].value,
+    }));
+    return { e: D.e.id, kind, date: day, answers, rows, rev: current.rev };
+  }
+  function completion() {
+    if (!$("#completion")) return;
+    const a = Object.values(collect().answers);
+    $("#completion").textContent =
+      "작성률 " +
+      Math.round((100 * a.filter((v) => v.trim()).length) / a.length) +
+      "%";
+  }
+  function edited() {
+    editSequence++;
+    dirty = true;
+    completion();
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!dirty || busy) return;
+      if (saving) {
+        edited();
+        return;
+      }
+      saving = save("draft")
+        .catch((err) => {
+          message(err.message);
+          $("#saved").textContent =
+            "저장 실패 · 내용을 보관하고 다시 시도하세요.";
+        })
+        .finally(() => (saving = null));
+    }, 1800);
+  }
+  async function save(action) {
+    clearTimeout(timer);
+    const seq = editSequence,
+      p = collect(),
+      result = await rpc("change", token, { ...p, action });
+    Object.assign(current, result, p, { rev: result.rev });
+    if (!by(D.forms, result.id)) {
+      current.comments = [];
+      current.updated = D.today;
+      D.forms.push(current);
+    }
+    if (seq !== editSequence) return;
+    dirty = false;
+    $("#saved").textContent =
+      "저장 완료 · " + new Date().toLocaleTimeString("ko-KR");
+    if (action === "submit") await refresh();
+  }
+  async function navigate(next) {
+    if (dirty) await save("draft");
+    await next();
+  }
+  async function run(fn) {
+    if (busy) return;
+    busy = true;
+    $("#shell").inert = true;
+    $("#loginBox").inert = true;
+    message("처리 중…");
+    try {
+      if (saving) await saving;
+      await fn();
+      if ($("#notice").textContent === "처리 중…") message("");
+    } catch (err) {
+      message(err.message || String(err));
+      if ($("#saved") && dirty)
+        $("#saved").textContent = "저장 실패 · 작성 내용을 복사해 보관하세요.";
+    } finally {
+      busy = false;
+      $("#shell").inert = false;
+      $("#loginBox").inert = false;
+    }
+  }
+  async function mutate(p) {
+    await rpc("change", token, p);
+    await refresh();
+    message("저장했습니다.");
+  }
+  async function download(p) {
+    const result = await rpc("pdf", token, p);
+    if (!result.bytes) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(result.bytes), (x) => x.charCodeAt(0))], {
+        type: "application/pdf",
+      }),
+    );
+    a.download = result.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  async function click(b) {
+    const { a, id } = b.dataset;
+    if (a === "workspace") {
+      token = await rpc("workspaceLogin");
+      return refresh("");
+    }
+    if (a === "send") {
+      const email = $("#sign").elements.email;
+      if (!email.reportValidity()) return;
+      await rpc("requestCode", email.value);
+      return message("등록된 이메일이라면 인증번호가 발송됩니다.");
+    }
+    if (a === "dismiss") return $("#preview").close();
+    if (a === "preview") {
+      const p = collect(),
+        t = D.templates.find((x) => x.kind === kind);
+      $("#preview article").innerHTML =
+        "<h2>" +
+        esc(t.title) +
+        "</h2>" +
+        esc(D.header.name + " " + (kind === "DailyLogs" ? day : "")) +
+        p.rows
+          .map((x) => "<p>" + esc(x.time + " " + x.plan) + "</p>")
+          .join("") +
+        t.fields
+          .map(
+            (f) =>
+              "<b>" +
+              esc(f.label) +
+              "</b><p>" +
+              esc(p.answers[f.index]) +
+              "</p>",
+          )
+          .join("");
+      return $("#preview").showModal();
+    }
+    if (a === "add" || a === "remove") {
+      if (a === "add") $("#rows").insertAdjacentHTML("beforeend", planRow({}));
+      else b.parentNode.remove();
+      return edited();
+    }
+    if (a === "draft" || a === "submit") {
+      if (
+        a === "draft" ||
+        confirm(
+          "제출 후에는 수정 요청이 있어야 변경할 수 있습니다. 제출할까요?",
+        )
+      )
+        await save(a);
+      return;
+    }
+    if (dirty) await save("draft");
+    if (a === "logout") {
+      await rpc("logout", token);
+      token = "";
+      day = "";
+      D = null;
+      current = null;
+      filter = {};
+      $("#sign").reset();
+      $("#shell").hidden = true;
+      $("#content").replaceChildren();
+      $("#filters").replaceChildren();
+      $("#loginBox").hidden = false;
+      return;
+    }
+    if (a === "reload") return refresh();
+    if (["nav", "person", "open", "record"].includes(a)) {
+      if (a === "person") {
+        page = "홈";
+        return refresh(id);
+      }
+      if (a === "record") {
+        const r = by(D.forms, id);
+        kind = r.kind;
+        day = r.date || day;
+        page = titles[kind];
+      }
+      if (a === "open") {
+        kind = id;
+        page = titles[kind];
+      }
+      if (a === "nav") {
+        page = id;
+        kind = Object.keys(titles).find((k) => titles[k] === page) || kind;
+      }
+      const target =
+        filter.person || by(filtered(), D.e?.id)?.id || filtered()[0]?.id;
+      if (target && target !== D.e?.id) await refresh(target);
+      else render();
+      return;
+    }
+    if (a === "pdf" || a === "single")
+      return download({
+        e: D.e.id,
+        kind: id || kind,
+        id: a === "single" ? current.id : "",
+      });
+    if (!confirm(b.textContent + " 작업을 진행할까요?")) return;
+    if (a === "batch") {
+      const list = filtered().filter(
+          (x) => !filter.person || filter.person === x.id,
+        ),
+        fail = [];
+      for (const x of list) {
+        let ok = false;
+        for (let i = 0; i < 2 && !ok; i++)
+          try {
+            message(x.name + " 기록철 생성 중");
+            await download({ e: x.id, kind: "all", archive: true });
+            ok = true;
+          } catch (err) {
+            if (i) fail.push(x.name + " " + err.message);
+          }
+      }
+      return alert(
+        "보관 성공 " + (list.length - fail.length) + "건\n" + fail.join("\n"),
+      );
+    }
+    if (a === "backup") return mutate({ action: a });
+    if (a === "resetAttendance") {
+      const row = by(D.attendance, id);
+      const reason = prompt("확인 해제 사유");
+      if (reason)
+        return mutate({
+          action: a,
+          date: row.date,
+          e: D.e.id,
+          rev: row.rev,
+          reason,
+        });
+      return;
+    }
+    if (a === "toggle")
+      return mutate({ action: a, id, rev: by(D.users, id).rev });
+    if (a === "scope") {
+      const [user, cohort] = id.split(":");
+      return mutate({
+        action: a,
+        user,
+        cohort,
+        rev:
+          D.scopes.find((x) => x.user === user && x.cohort === cohort)?.rev ||
+          0,
+      });
+    }
+    const p = { action: a, e: D.e.id };
+    if (["reject", "revise", "unlock", "comment"].includes(a)) {
+      p.reason = prompt(
+        a === "comment" ? "실습지도자 의견" : "사유를 입력하세요.",
+      );
+      if (!p.reason) return;
+    }
+    if (["in", "out"].includes(a))
+      p.rev = by(D.students, D.e.id).today?.rev || 0;
+    else if (["accept", "reject", "confirm"].includes(a)) {
+      const row = by(
+        D.attendance,
+        a === "confirm" ? id : by(D.requests, id).att,
+      );
+      Object.assign(p, { date: row.date, rev: row.rev, request: id });
+    } else Object.assign(p, { date: day, kind, rev: current.rev });
+    await mutate(p);
+  }
+  document.addEventListener("click", (event) => {
+    const b = event.target.closest("button[data-a]");
+    if (b) run(() => click(b));
+  });
+  document.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const f = event.target,
+      p = Object.fromEntries(new FormData(f));
+    run(async () => {
+      if (f.id === "sign") {
+        token = await rpc("login", p.email, p.code.trim());
+        f.reset();
+        return refresh("");
+      }
+      if (!confirm("변경 내용을 저장할까요?")) return;
+      Object.assign(p, {
+        action: f.dataset.action,
+        id: f.dataset.id,
+        rev: +f.dataset.rev,
+      });
+      if (["absent", "close", "correct", "profile"].includes(p.action))
+        p.e = D.e.id;
+      if (p.action === "correct") p.date = by(D.attendance, p.id).date;
+      if (p.action === "window")
+        p.rev =
+          D.windows.find((w) => w.kind === p.kind && w.cohort === p.cohort)
+            ?.rev || 0;
+      await mutate(p);
+    });
+  });
+  document.addEventListener("input", (event) => {
+    if (event.target.closest("#editor")) edited();
+  });
+  document.addEventListener("change", (event) => {
+    const x = event.target;
+    if (x.closest("form") || x.closest("#editor")) return;
+    const k = x.name,
+      v = x.value;
+    run(() =>
+      navigate(async () => {
+        if (k === "day") {
+          if (v) day = v;
+        } else if (k === "range") range = v;
+        else {
+          filter[k] = v;
+          if (k !== "person") filter.person = "";
+          const target = filter.person || filtered()[0]?.id;
+          if (target && target !== D.e?.id) return refresh(target);
+        }
+        render();
+      }),
+    );
+  });
+  window.onbeforeunload = (e) => {
+    if (dirty) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  };
+</script>

@@ -1,0 +1,217 @@
+<script>
+  function adminPage() {
+    const s = D.settings,
+      cs = D.cohorts,
+      co = () => select("cohort", "기수", cs, filter.cohort);
+    const cohort = (c) =>
+      form(
+        "cohort",
+        c.name ? "기수 수정 · " + c.name : "기수 등록",
+        select("type", "실습 유형", D.types, c.type) +
+          fields(
+            { name: "기수명", manager: "담당자", supervisor: "실습지도자" },
+            c,
+          ) +
+          period(c) +
+          times(c) +
+          input("rest", "휴게(분)", c.rest ?? 60, "number") +
+          input(
+            "target",
+            "목표(시간)",
+            c.target ? c.target / 60 : 160,
+            "number",
+          ) +
+          input("active", "운영 중", c.active ?? true, "checkbox"),
+        c.id,
+        c.rev,
+      );
+    return (
+      form("type", "실습 유형 추가", input("name", "유형명")) +
+      cohort({}) +
+      cs.map(cohort).join("") +
+      form(
+        "account",
+        "계정 및 실습생 등록",
+        select("role", "역할", [
+          { id: "STUDENT", name: "실습생" },
+          { id: "STAFF", name: "직원" },
+          { id: "ADMIN", name: "관리자" },
+        ]) +
+          input("email", "이메일", "", "email") +
+          input("name", "성명") +
+          co() +
+          fields({
+            no: "실습생 ID",
+            school: "학교",
+            department: "학과",
+            grade: "학년",
+            phone: "연락처",
+            emergency: "긴급연락처",
+            professor: "실습지도교수",
+            supervisor: "지도자 (빈칸은 기수 기본값)",
+            target: "개인 목표시간 (선택)",
+          }) +
+          period(),
+      ) +
+      section(
+        "계정 및 직원 권한",
+        D.users
+          .map(
+            (u) =>
+              "<p>" +
+              esc(u.name + " · " + u.role + " · " + u.email) +
+              btn("toggle", u.active ? "비활성화" : "활성화", u.id, "light") +
+              (u.role === "STAFF"
+                ? cs
+                    .map((c) =>
+                      btn(
+                        "scope",
+                        c.name +
+                          (D.scopes.some(
+                            (x) =>
+                              x.user === u.id && x.cohort === c.id && x.active,
+                          )
+                            ? " 권한 회수"
+                            : " 권한 부여"),
+                        u.id + ":" + c.id,
+                      ),
+                    )
+                    .join("")
+                : "") +
+              "</p>",
+          )
+          .join(""),
+      ) +
+      form(
+        "window",
+        "과제 작성 기간",
+        co() +
+          select(
+            "kind",
+            "양식",
+            Object.entries(titles).map(([id, name]) => ({ id, name })),
+          ) +
+          period(),
+      ) +
+      section(
+        "기간 목록",
+        D.windows
+          .map(
+            (w) =>
+              "<p>" +
+              esc(
+                by(cs, w.cohort).name +
+                  " " +
+                  titles[w.kind] +
+                  " " +
+                  w.start +
+                  " ~ " +
+                  w.end,
+              ) +
+              "</p>",
+          )
+          .join(""),
+      ) +
+      form(
+        "settings",
+        "기관 설정",
+        fields({ name: "기관명", address: "주소", phone: "전화번호" }, s) +
+          input("latest", "최신 의견만 출력", s.latest, "checkbox"),
+        s.id,
+        s.rev,
+      ) +
+      btn("backup", "데이터베이스 백업") +
+      section(
+        "최근 출력 이력",
+        D.documents
+          .slice()
+          .reverse()
+          .map((x) => "<p>" + esc(x.name) + " · " + mark(x.by) + "</p>")
+          .join(""),
+      )
+    );
+  }
+  function scheduleForm(r = {}) {
+    return form(
+      "schedule",
+      r.id ? "일정 수정" : "일정 등록",
+      select(
+        "cohort",
+        "기수",
+        D.cohorts,
+        r.cohort || filter.cohort || D.e?.cohort,
+      ) +
+        input("date", "일자", r.date || day, "date") +
+        times(r) +
+        fields(
+          {
+            activity: "교육 및 활동명",
+            team: "담당 팀",
+            staff: "담당 직원",
+            place: "장소",
+            note: "비고",
+          },
+          r,
+        ) +
+        (r.id ? input("cancelled", "취소", r.cancelled, "checkbox") : ""),
+      r.id,
+      r.rev,
+    );
+  }
+  function timetable() {
+    const date = new Date(day),
+      start = new Date(day);
+    start.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+    const list = D.schedules
+      .filter(
+        (r) =>
+          (!filter.cohort || r.cohort === filter.cohort) &&
+          (range === "month"
+            ? r.date.startsWith(day.slice(0, 7))
+            : range === "week"
+              ? new Date(r.date) >= start &&
+                new Date(r.date) - start < 604800000
+              : r.date === day),
+      )
+      .sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
+    return (
+      grid(
+        input("day", "기준일", day, "date") +
+          select(
+            "range",
+            "보기",
+            [
+              { id: "day", name: "일별" },
+              { id: "week", name: "주별" },
+              { id: "month", name: "월별" },
+            ],
+            range,
+          ),
+      ) +
+      (admin ? scheduleForm() : "") +
+      list
+        .map((r) =>
+          section(
+            (r.cancelled ? "[취소] " : "") +
+              r.date +
+              " " +
+              r.from +
+              "–" +
+              r.to +
+              " " +
+              r.activity,
+            esc(
+              [
+                by(D.cohorts, r.cohort).name,
+                r.team,
+                r.staff,
+                r.place,
+                r.note,
+              ].join(" · "),
+            ) + (admin ? scheduleForm(r) : ""),
+          ),
+        )
+        .join("")
+    );
+  }
+</script>

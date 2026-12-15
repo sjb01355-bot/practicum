@@ -1,0 +1,6 @@
+<!doctype html><html lang="ko"><head><base target="_top"><meta charset="utf-8"><?!= include_('Styles') ?></head>
+<body><div id="notice" role="status"></div><?!= include_('Login') ?>
+<div id="shell" hidden><aside><strong>실습 통합관리</strong><small>양주시장애인종합복지관</small><nav id="nav"></nav><button data-a="logout">로그아웃</button></aside>
+<main><header><b id="who"></b><button data-a="reload" class="light">새로고침</button></header><div id="filters"></div><h1 id="heading" tabindex="-1"></h1><div id="content"></div></main></div>
+<dialog id="preview"><button data-a="dismiss">닫기</button><article></article></dialog>
+<?!= include_('Components') ?><?!= include_('Admin') ?><?!= include_('Student') ?><?!= include_('Staff') ?><?!= include_('Scripts') ?></body></html>
