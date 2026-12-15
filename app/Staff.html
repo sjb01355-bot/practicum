@@ -39,7 +39,14 @@
               Object.entries(x.tasks)
                 .map(([k, v]) => titles[k] + " " + badge(v))
                 .join(" ") +
-              btn("person", "상세 보기", x.id),
+              btn("person", "상세 보기", x.id) +
+              (x.waiting && !x.closed
+                ? btn(
+                    "supervise",
+                    "슈퍼비전 작성 · 검토 대기 " + x.waiting + "건",
+                    x.id,
+                  )
+                : ""),
           ),
         )
         .join("")
@@ -47,26 +54,42 @@
   }
   function review(r) {
     const notes = (r.comments || [])
-      .map((x) => "<p>" + mark(x.author) + "<br>" + esc(x.body) + "</p>")
+      .map(
+        (x) =>
+          '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' +
+          esc(x.body) +
+          "</p>",
+      )
       .join("");
-    let actions = "";
+    let actions = "",
+      editor = "";
     if (!student && !D.e.closed) {
-      if (["SUBMITTED", "RESUBMITTED"].includes(r.status))
-        actions =
-          (r.kind === "DailyLogs" ? btn("comment", "슈퍼비전 작성") : "") +
-          btn("revise", "수정 요청") +
-          btn("approve", "최종 확인");
+      if (["SUBMITTED", "RESUBMITTED"].includes(r.status)) {
+        if (r.kind === "DailyLogs" && !D.e.movedTo)
+          editor = section(
+            "슈퍼비전 작성",
+            `<label for="supervision">${esc(D.header.name)} · 실습지도자 의견</label>
+            <textarea id="supervision" rows="7" maxlength="5000" placeholder="잘한 점, 보완할 점, 다음 실습에서 시도할 내용을 적어 주세요."></textarea>
+            <small id="noteCount">0 / 5,000자</small>
+            <p>저장하면 실습생에게 공개됩니다. 이용인의 개인정보는 적지 마세요.</p>` +
+              btn("comment", "슈퍼비전 저장"),
+          );
+        actions = btn("revise", "수정 요청") + btn("approve", "최종 확인");
+      }
       if (admin && r.status === "APPROVED")
         actions = btn("unlock", "확인 해제");
     }
-    return section(
-      "검토 이력",
-      "제출 " +
-        mark(r.signed) +
-        "<br>확인 " +
-        mark(r.confirmed) +
-        notes +
-        actions,
+    return (
+      editor +
+      section(
+        "검토 이력",
+        "제출 " +
+          mark(r.signed) +
+          "<br>확인 " +
+          mark(r.confirmed) +
+          notes +
+          actions,
+      )
     );
   }
 </script>

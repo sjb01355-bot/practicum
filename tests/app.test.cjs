@@ -403,7 +403,30 @@ if (process.env.BROWSER_TEST)
     assert.equal(d.DailyLogs.find((r) => r.date === date).status, "SUBMITTED");
     actor = staff;
     await click("[data-a=reload]");
+    await page.fill("#supervision", "지도 의견");
     await click("[data-a=comment]");
+    actor = admin;
+    await click("[data-a=reload]");
+    await click("[data-id=현황]");
+    await click("[data-a=supervise]");
+    await page.waitForFunction(() => document.activeElement.id === "supervision");
+    const note = "관찰이 구체적입니다.\n다음에는 목표도 기록해 주세요.";
+    await page.fill("#supervision", note);
+    await click("[data-a=approve]");
+    assert.equal(await page.inputValue("#supervision"), note);
+    await click("[data-a=comment]");
+    assert.equal(d.Supervision.at(-1).body, note);
+    assert.equal(d.Supervision.at(-1).author.id, admin.id);
+    const printed = printData_(
+      d,
+      a,
+      { e: e.id, kind: "DailyLogs" },
+      true,
+    ).sections.find((s) => s.body.at(-1)[1].includes(note));
+    assert.ok(printed);
+    assert.ok(["지도 의견\n" + note, note].includes(printed.body.at(-1)[1]));
+    actor = staff;
+    await click("[data-a=reload]");
     await click("[data-a=approve]");
     assert.equal(d.DailyLogs.find((r) => r.date === date).status, "APPROVED");
     actor = admin;

@@ -106,7 +106,7 @@ function printData_(d, u, p, preview = false) {
         body.push([
           "실습지도자 의견",
           (d.Settings[0].latest ? notes.slice(-1) : notes)
-            .map((x) => mark_(x.author) + "\n" + x.body)
+            .map((x) => x.body)
             .join("\n"),
         ]);
       } else

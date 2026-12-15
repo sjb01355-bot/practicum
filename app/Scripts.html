@@ -140,13 +140,28 @@
     }
     completion();
   }
-  async function refresh(id = D?.e?.id) {
+  async function refresh(id = D?.e?.id, supervise = false) {
     D = await rpc("load", token, id || "");
     admin = D.me.role === "ADMIN";
     student = D.me.role === "STUDENT";
     if (!day) {
       day = D.today;
       page = student ? "홈" : "현황";
+    }
+    if (supervise) {
+      const pending = D.forms
+        .filter(
+          (r) =>
+            r.kind === "DailyLogs" &&
+            ["SUBMITTED", "RESUBMITTED"].includes(r.status),
+        )
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const log = pending.find((r) => !r.comments.length) || pending[0];
+      if (log) {
+        day = log.date;
+        kind = log.kind;
+        page = titles[kind];
+      } else message("검토 대기 중인 일지가 없습니다.");
     }
     $("#loginBox").hidden = true;
     $("#shell").hidden = false;
@@ -252,8 +267,31 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
+  function pendingNote() {
+    return $("#supervision")?.value.trim();
+  }
   async function click(b) {
     const { a, id } = b.dataset;
+    if (
+      pendingNote() &&
+      ![
+        "comment",
+        "sheet",
+        "dismiss",
+        "pdf",
+        "single",
+        "singleDocs",
+        "pdfDocs",
+      ].includes(a)
+    )
+      return message(
+        "작성 중인 슈퍼비전을 먼저 저장하거나 내용을 지워 주세요.",
+      );
+    if (a === "supervise") {
+      await refresh(id, true);
+      requestAnimationFrame(() => $("#supervision")?.focus());
+      return;
+    }
     if (a === "studentLogin" || a === "staffLogin") {
       const staff = a === "staffLogin";
       $("#students").hidden = staff;
@@ -469,10 +507,11 @@
       });
     }
     const p = { action: a, e: D.e.id };
-    if (["reject", "revise", "unlock", "comment"].includes(a)) {
-      p.reason = prompt(
-        a === "comment" ? "실습지도자 의견" : "사유를 입력하세요.",
-      );
+    if (a === "comment") {
+      p.reason = pendingNote();
+      if (!p.reason) return message("슈퍼비전 내용을 입력하세요.");
+    } else if (["reject", "revise", "unlock"].includes(a)) {
+      p.reason = prompt("사유를 입력하세요.");
       if (!p.reason) return;
     }
     if (["in", "out"].includes(a))
@@ -570,6 +609,8 @@
     });
   });
   document.addEventListener("input", (event) => {
+    if (event.target.id === "supervision")
+      $("#noteCount").textContent = event.target.value.length + " / 5,000자";
     if (event.target.closest("#editor")) edited();
   });
   document.addEventListener("change", (event) => {
@@ -590,9 +631,15 @@
       edited();
       return;
     }
-    if (x.closest("form") || x.closest("#editor")) return;
+    if (!x.name || x.closest("form") || x.closest("#editor")) return;
     const k = x.name,
       v = x.value;
+    if (pendingNote()) {
+      x.value = k === "day" ? day : k === "person" ? D.e.id : filter[k] || "";
+      return message(
+        "작성 중인 슈퍼비전을 먼저 저장하거나 내용을 지워 주세요.",
+      );
+    }
     if (k === "day") {
       // Keep the picker bound to the open draft until its save succeeds.
       const valid = v && x.validity.valid;
@@ -619,7 +666,7 @@
     );
   });
   window.onbeforeunload = (e) => {
-    if (dirty) {
+    if (dirty || pendingNote()) {
       e.preventDefault();
       e.returnValue = "";
     }
