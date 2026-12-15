@@ -1,11 +1,20 @@
 <script>
   function overview() {
     const list = filtered().filter(
-      (x) => !filter.person || x.id === filter.person,
+      (x) => !x.movedTo && (!filter.person || x.id === filter.person),
     );
     const count = (fn) => list.filter(fn).length,
       total = (k) => list.reduce((n, x) => n + x[k], 0);
     return (
+      (admin && D.applications.some((x) => x.approval === "PENDING")
+        ? btn(
+            "nav",
+            "가입 승인 대기 " +
+              D.applications.filter((x) => x.approval === "PENDING").length +
+              "건 · 관리 열기",
+            "관리",
+          )
+        : "") +
       cards({
         실습생: list.length,
         진행: count((x) => !x.closed && x.start <= D.today && x.end >= D.today),

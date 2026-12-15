@@ -14,21 +14,109 @@
       관리자 · 담당자
     </button>
   </div>
-  <form id="sign">
-    <p>등록 이메일로 받은 인증번호를 5분 안에 입력하세요.</p>
-    <label
-      >이메일<input type="email" name="email" required autocomplete="email"
-    /></label>
-    <button type="button" data-a="send" class="light">인증번호 받기</button>
-    <label
-      >인증번호<input
-        name="code"
-        required
-        autocomplete="one-time-code"
-        maxlength="8"
-    /></label>
-    <button>로그인</button>
-  </form>
+  <div id="students">
+    <form id="sign">
+      <label
+        >실습생 아이디<input
+          name="username"
+          required
+          maxlength="32"
+          autocomplete="username"
+      /></label>
+      <label
+        >비밀번호<input
+          type="password"
+          name="password"
+          required
+          maxlength="72"
+          autocomplete="current-password"
+      /></label>
+      <button>로그인</button>
+      <button class="light" type="button" data-a="signup">회원가입</button>
+      <button class="light" type="button" data-a="resetStudent">
+        기존 계정 등록 · 비밀번호 재설정
+      </button>
+    </form>
+    <form id="studentJoin" hidden>
+      <h2>실습생 회원가입</h2>
+      <p>가입 후 관리자가 기수를 배정하고 승인하면 로그인할 수 있습니다.</p>
+      <div id="profileFields">
+        <label>성명<input name="name" required maxlength="50" /></label>
+        <label
+          >이메일 (출근부 기재용)<input
+            type="email"
+            name="email"
+            required
+            maxlength="254"
+        /></label>
+        <div class="grid">
+          <label>학교<input name="school" required maxlength="120" /></label>
+          <label
+            >학과<input name="department" required maxlength="120"
+          /></label>
+          <label>학년<input name="grade" required maxlength="120" /></label>
+          <label
+            >실습지도교수<input name="professor" required maxlength="120"
+          /></label>
+          <label
+            >연락처<input type="tel" name="phone" required maxlength="120"
+          /></label>
+          <label
+            >긴급연락처<input
+              type="tel"
+              name="emergency"
+              required
+              maxlength="120"
+          /></label>
+        </div>
+        <label
+          ><input type="checkbox" name="consent" required />실습생 확인, 실습
+          관리 및 서류 작성을 위해 위 정보를 수집·이용하는 데 동의합니다.</label
+        >
+      </div>
+      <label id="resetField" hidden
+        >관리자가 발급한 재설정 코드<input
+          type="password"
+          name="resetCode"
+          autocomplete="off"
+          disabled
+          required
+      /></label>
+      <label
+        >아이디<input
+          name="username"
+          autocomplete="username"
+          required
+          minlength="3"
+          maxlength="32"
+      /></label>
+      <small>영문·숫자로 시작하는 3~32자 (점, 밑줄, 하이픈 허용)</small>
+      <label
+        >비밀번호<input
+          type="password"
+          name="password"
+          required
+          minlength="10"
+          maxlength="72"
+          autocomplete="new-password"
+      /></label>
+      <small>10자 이상, 한글 포함 시 72바이트 이내</small>
+      <label
+        >비밀번호 확인<input
+          type="password"
+          name="repeat"
+          required
+          minlength="10"
+          maxlength="72"
+          autocomplete="new-password"
+      /></label>
+      <button id="joinButton">가입 신청</button>
+      <button type="button" data-a="studentLogin" class="light">
+        로그인으로 돌아가기
+      </button>
+    </form>
+    <p id="joinResult" role="status"></p>
+  </div>
   <div id="employees" hidden>
     <form id="pinSign">
       <label
@@ -93,10 +181,10 @@
   </div>
 </section>
 <dialog id="inviteBox">
-  <h2>직원 등록 코드</h2>
+  <h2>계정 설정 코드</h2>
   <p>
-    15분 안에 해당 직원에게만 안전하게 전달하세요. 창을 닫으면 다시 표시되지
-    않습니다.
+    15분 안에 본인 확인 후 해당 사용자에게만 안전하게 전달하세요. 창을 닫으면
+    다시 표시되지 않습니다.
   </p>
   <textarea aria-label="등록 코드" readonly></textarea>
   <form method="dialog">

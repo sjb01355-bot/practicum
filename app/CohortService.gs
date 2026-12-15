@@ -65,10 +65,16 @@ function admin_(d, u, p) {
       );
       return old ? update_(old, p, v) : add_(d.SubmissionSettings, v);
     }
+    case "approveSignup":
+    case "rejectSignup":
+      return reviewSignup_(d, u, p);
+    case "moveStudent":
+      return moveStudent_(d, u, p);
     case "account":
       return register_(d, p);
     case "toggle": {
       const user = get_(d.Users, p.id);
+      check_(!user.approval || user.approval === "APPROVED");
       check_(user.id !== u.id && user.email !== prop_("OWNER_EMAIL"));
       return update_(user, p, { active: !user.active });
     }

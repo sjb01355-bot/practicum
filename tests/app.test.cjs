@@ -220,17 +220,6 @@ test("five print sections, narrative fields, completion and restricted closure",
   send(admin, "close", { rev: 1, view: false });
   assert.throws(() => dashboard_(d, a, e.id));
 });
-test("one-time login code and session revocation", () => {
-  const { d, a } = fixture();
-  context.read_ = () => d;
-  context.requestCode(a.email);
-  const code = mail.match(/[a-f0-9]{8}/)[0];
-  const token = context.login(a.email, code);
-  assert.throws(() => context.login(a.email, code));
-  assert.equal(context.auth_(d, token).id, a.id);
-  a.active = false;
-  assert.throws(() => context.auth_(d, token));
-});
 const html = read("Index.html").replace(
   /<\?!= include_\('(\w+)'\) \?>/g,
   (_, n) => read(n + ".html"),
@@ -294,7 +283,7 @@ if (process.env.BROWSER_TEST)
     page.on("dialog", (dialog) => dialog.accept("검토 의견"));
     let actor = a;
     await page.exposeFunction("mockRpc", (name, token, p) => {
-      if (name === "login") return "token";
+      if (name === "studentLogin") return "token";
       if (name === "load") return dashboard_(d, actor, p);
       if (name === "previewPaper") {
         const snapshot = structuredClone(d);
@@ -329,8 +318,8 @@ if (process.env.BROWSER_TEST)
       await page.locator(s).first().click();
       await page.waitForFunction(() => !busy);
     };
-    await page.fill("[name=email]", a.email);
-    await page.fill("[name=code]", "12345678");
+    await page.fill("#sign [name=username]", "student");
+    await page.fill("#sign [name=password]", "testing-password");
     await click("#sign button:not([type])");
     const checkWidth = async () =>
       assert.ok(
@@ -515,7 +504,11 @@ function authFixture() {
     Utilities: context.Utilities,
     LockService: context.LockService,
     CacheService: context.CacheService,
-    Session: { getActiveUser: user, getEffectiveUser: user },
+    Session: {
+      getActiveUser: user,
+      getEffectiveUser: user,
+      getTemporaryActiveUserKey: () => admin.id,
+    },
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => props.get(k) || null,
@@ -538,12 +531,9 @@ test("staff and admin cannot use OTP, stale session or Workspace login", () => {
   const { api, d, staff, admin } = authFixture();
   assert.equal(api.workspaceLogin, undefined);
   for (const u of [staff, admin]) {
-    api.requestCode(u.email);
-    cache.set(
-      "otp:" + u.email,
-      JSON.stringify({ code: "dummy", expires: Date.now() + 10000 }),
-    );
-    assert.throws(() => api.login(u.email, "dummy"));
+    assert.equal(api.requestCode, undefined);
+    assert.equal(api.login, undefined);
+    assert.throws(() => api.studentLogin(u.name, "unknown-password"));
     cache.set("session:old", u.id + ":" + u.rev);
     assert.throws(() => api.auth_(d, "old"));
   }
@@ -707,6 +697,8 @@ test("HWP attendance paginates in groups of twenty without creating attendance",
 });
 test("preview cannot cross enrollments, write a draft, disclose markup or grant PDF access", () => {
   const { api, d, a, e, b, log, send } = authFixture();
+  a.approval = "APPROVED";
+  a.passwordVersion = "test";
   const token = api.session_(a);
   const before = JSON.stringify(d);
   const html = api.previewPaper(token, { ...log, date, e: e.id });
@@ -734,3 +726,147 @@ test("legacy cohort layout preserved and large journal answers continue on a sep
   assert.equal(printData_(d, admin, query).layout, "DOCS");
   assert.equal(d.DailyLogs[0].answers[0], long);
 });
+
+const signupData = {
+  username: "example1",
+  password: "testing-only-1234",
+  name: "예시",
+  email: "new@example.org",
+  phone: "010-0000-0000",
+  school: "학교",
+  department: "학과",
+  grade: "4",
+  professor: "교수",
+  emergency: "가상 연락처",
+  consent: true,
+};
+test("self-registration, admin approval, disabled login, isolated transfer and restoration", () => {
+  const { api, d, admin, staff, cohort } = authFixture();
+  const owner = api.session_(admin);
+  const initial = d.Enrollments.length;
+  api.studentSignup({
+    ...signupData,
+    role: "ADMIN",
+    active: true,
+    cohort: cohort.id,
+  });
+  const u = d.Users.at(-1);
+  assert.equal(u.role, "STUDENT");
+  assert.equal(u.active, false);
+  assert.equal(d.Enrollments.length, initial);
+  assert.ok(!JSON.stringify(d).includes(signupData.password));
+  assert.throws(() => api.studentSignup(signupData));
+  const login = () =>
+    api.studentLogin(signupData.username, signupData.password);
+  assert.throws(login, /대기/);
+  const approval = {
+    action: "approveSignup",
+    id: u.id,
+    rev: u.rev,
+    cohort: cohort.id,
+  };
+  assert.throws(() => api.change(api.session_(staff), approval));
+  assert.throws(() => api.change(owner, { ...approval, action: "toggle" }));
+  api.change(owner, { ...approval, action: "rejectSignup" });
+  assert.throws(login, /반려/);
+  assert.throws(() => api.change(owner, approval));
+  api.change(owner, { ...approval, rev: u.rev });
+  const token = login(),
+    old = api.load(token, "").e;
+  api.change(token, {
+    action: "draft",
+    kind: "DailyLogs",
+    date,
+    e: old.id,
+    rev: 0,
+    answers: { 0: "기존 기록" },
+    rows: [],
+  });
+  const next = add_(d.Cohorts, { ...cohort, name: "새 기수", target: 1200 });
+  const move = {
+    action: "moveStudent",
+    id: old.id,
+    rev: old.rev,
+    cohort: next.id,
+  };
+  assert.throws(() => api.change(api.session_(staff), move));
+  api.change(owner, move);
+  assert.throws(() => api.load(token, ""));
+  const fresh = login(),
+    current = api.load(fresh, "");
+  assert.equal(current.e.cohort, next.id);
+  assert.equal(current.e.target, 1200);
+  assert.equal(current.forms.length, 0);
+  assert.throws(() => api.load(fresh, old.id));
+  assert.equal(api.load(owner, old.id).forms[0].answers[0], "기존 기록");
+  api.change(owner, {
+    action: "moveStudent",
+    id: current.e.id,
+    rev: current.e.rev,
+    cohort: cohort.id,
+  });
+  assert.equal(api.load(login(), "").forms[0].answers[0], "기존 기록");
+  api.change(owner, { action: "toggle", id: u.id, rev: u.rev });
+  assert.throws(login);
+});
+test("legacy accounts require administrator reset, codes expire on use, login lockout", () => {
+  const { api, a, admin, staff, e } = authFixture();
+  assert.throws(() => api.issueStudentReset(api.session_(staff), a.id, a.rev));
+  const code = api.issueStudentReset(api.session_(admin), a.id, a.rev);
+  api.setStudentPassword(code, "legacy1", signupData.password);
+  assert.throws(() =>
+    api.setStudentPassword(code, "legacy1", signupData.password),
+  );
+  const token = api.studentLogin("legacy1", signupData.password);
+  assert.equal(api.load(token, "").e.id, e.id);
+  for (let i = 0; i < 5; i++)
+    assert.throws(() => api.studentLogin("legacy1", "wrong-password"));
+  assert.throws(() => api.studentLogin("legacy1", signupData.password));
+});
+if (process.env.BROWSER_TEST)
+  test("student signup and approval from separate browser sessions", async (t) => {
+    const { api, cohort, admin } = authFixture();
+    const browser = await require("playwright-core").chromium.launch({
+      executablePath: process.env.CHROME || "/usr/bin/chromium",
+    });
+    t.after(() => browser.close());
+    async function open() {
+      const p = await browser.newPage({
+        viewport: { width: 375, height: 850 },
+      });
+      p.setDefaultTimeout(4500);
+      p.on("dialog", (dialog) => dialog.accept());
+      await p.exposeFunction("mockRpc", (name, ...args) => api[name](...args));
+      await p.setContent(html);
+      await p.evaluate(() => {
+        rpc = window.mockRpc;
+      });
+      return p;
+    }
+    const page = await open();
+    await page.click("[data-a=signup]");
+    for (const [k, v] of Object.entries({
+      ...signupData,
+      repeat: signupData.password,
+    }))
+      if (k !== "consent") await page.fill("#studentJoin [name=" + k + "]", v);
+    await page.check("[name=consent]");
+    await page.click("#joinButton");
+    await page.waitForSelector("#sign:visible");
+    assert.match(await page.textContent("#joinResult"), /승인/);
+    const boss = await open();
+    await boss.evaluate(async (t) => {
+      token = t;
+      await refresh("");
+    }, api.session_(admin));
+    await boss.click("nav [data-id=관리]");
+    await boss.selectOption("[data-action=approveSignup] select", cohort.id);
+    await boss.click("[data-action=approveSignup] button:not([type])");
+    await boss.waitForSelector("[data-action=approveSignup]", {
+      state: "hidden",
+    });
+    await page.fill("#sign [name=password]", signupData.password);
+    await page.click("#sign button:not([type])");
+    await page.waitForSelector("#shell:visible");
+    assert.match(await page.textContent("#who"), /실습생/);
+  });

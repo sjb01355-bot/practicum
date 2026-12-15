@@ -25,6 +25,7 @@ function dispatch_(d, u, p, at) {
   if (!p.e) return admin_(d, u, p);
   const e = get_(d.Enrollments, p.e);
   check_(allowed_(d, u, e));
+  check_(!e.movedTo, "기수 이동 전 기록은 읽기 전용입니다.");
   if (p.action === "close") return close_(d, u, e, p, at);
   const c = get_(d.Cohorts, e.cohort);
   check_(

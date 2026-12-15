@@ -1,4 +1,70 @@
 <script>
+  function studentAdmin() {
+    const choose = (list) =>
+      select(
+        "cohort",
+        "배정 기수",
+        [{ id: "", name: "기수 선택" }, ...list],
+        "",
+      );
+    const pending = D.applications.filter((u) => u.approval === "PENDING");
+    function request(u) {
+      const s = u.profile;
+      return section(
+        u.name + " · " + u.username,
+        esc(
+          [
+            s.school,
+            s.department,
+            s.grade,
+            s.professor,
+            s.phone,
+            u.email,
+            u.requestedAt,
+          ].join(" · "),
+        ) +
+          '<form data-action="approveSignup" data-id="' +
+          u.id +
+          '" data-rev="' +
+          u.rev +
+          '">' +
+          choose(D.cohorts) +
+          "<button>기수 배정 및 승인</button>" +
+          (u.approval === "PENDING"
+            ? btn("rejectSignup", "반려", u.id, "light")
+            : "") +
+          "</form>",
+      );
+    }
+    const moves = D.students
+      .filter((e) => !e.closed && !e.movedTo)
+      .map((e) =>
+        form(
+          "moveStudent",
+          e.name + " · " + by(D.cohorts, e.cohort).name + " → 기수 변경",
+          esc(by(D.users, e.user)?.email) +
+            choose(D.cohorts.filter((c) => c.id !== e.cohort)),
+          e.id,
+          e.rev,
+        ),
+      )
+      .join("");
+    return (
+      section(
+        "실습생 가입 승인 대기 · " + pending.length + "건",
+        pending.map(request).join("") || "대기 중인 신청이 없습니다.",
+      ) +
+      "<details><summary>반려 내역 · 재검토</summary>" +
+      D.applications
+        .filter((u) => u.approval === "REJECTED")
+        .map(request)
+        .join("") +
+      "</details>" +
+      "<details><summary>실습생 기수 이동</summary>" +
+      (moves || "이동 가능한 실습생이 없습니다.") +
+      "</details>"
+    );
+  }
   function adminPage() {
     const s = D.settings,
       cs = D.cohorts,
@@ -35,6 +101,7 @@
         c.rev,
       );
     return (
+      studentAdmin() +
       form("type", "실습 유형 추가", input("name", "유형명")) +
       cohort({}) +
       cs.map(cohort).join("") +
@@ -71,6 +138,20 @@
               esc(u.name + " · " + u.role + " · " + u.email) +
               (u.role !== "STUDENT"
                 ? " · " + esc(u.pinVersion ? "ID " + u.loginId : "PIN 미등록")
+                : "") +
+              (u.role === "STUDENT"
+                ? " · " +
+                  esc(u.username || "아이디 미등록") +
+                  (u.active
+                    ? btn(
+                        "studentReset",
+                        u.passwordVersion
+                          ? "비밀번호 재설정"
+                          : "계정 설정 코드 발급",
+                        u.id,
+                        "light",
+                      )
+                    : "")
                 : "") +
               (u.canIssuePin ? btn("issuePin", "등록 코드 발급", u.id) : "") +
               btn("toggle", u.active ? "비활성화" : "활성화", u.id, "light") +

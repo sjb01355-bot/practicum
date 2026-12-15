@@ -87,7 +87,11 @@
           (page === "현황" ? all : []).concat(
             list.map((x) => ({
               id: x.id,
-              name: x.name + " · " + by(D.cohorts, x.cohort).name,
+              name:
+                x.name +
+                " · " +
+                by(D.cohorts, x.cohort).name +
+                (x.movedTo ? " (이동 전)" : ""),
             })),
           ),
           page === "현황" ? filter.person : D.e?.id,
@@ -111,6 +115,21 @@
                 : page === "출근부"
                   ? attendance()
                   : record();
+    if (D.e?.movedTo && !["관리", "현황", "일정"].includes(page)) {
+      $("#content").insertAdjacentHTML(
+        "afterbegin",
+        '<p class="tag warn">기수 이동 전 기록 · 읽기 전용</p>',
+      );
+      $("#content")
+        .querySelectorAll("form,button[data-a]")
+        .forEach((el) => {
+          if (el.tagName === "FORM") el.closest("details")?.remove();
+          else if (
+            !["pdf", "single", "sheet", "record", "open"].includes(el.dataset.a)
+          )
+            el.remove();
+        });
+    }
     completion();
   }
   async function refresh(id = D?.e?.id) {
@@ -227,7 +246,11 @@
     const { a, id } = b.dataset;
     if (a === "studentLogin" || a === "staffLogin") {
       const staff = a === "staffLogin";
-      $("#sign").hidden = staff;
+      $("#students").hidden = staff;
+      $("#studentJoin").hidden = true;
+      $("#studentJoin").reset();
+      $("#joinResult").textContent = "";
+      $("#sign").hidden = false;
       $("#employees").hidden = !staff;
       for (const button of document.querySelectorAll(
         "#loginBox .line button",
@@ -240,6 +263,48 @@
       $("#pinSign").reset();
       $("#pinSetup").reset();
       return;
+    }
+    if (a === "signup" || a === "resetStudent") {
+      const reset = a === "resetStudent";
+      $("#sign").hidden = true;
+      $("#studentJoin").hidden = false;
+      $("#joinResult").textContent = "";
+      $("#profileFields").hidden = reset;
+      document
+        .querySelectorAll("#profileFields input")
+        .forEach((x) => (x.disabled = reset));
+      $("#resetField").hidden = !reset;
+      $("#resetField input").disabled = !reset;
+      $("#studentJoin h2").textContent = reset
+        ? "계정 등록 · 비밀번호 재설정"
+        : "실습생 회원가입";
+      $("#studentJoin p").textContent = reset
+        ? "관리자에게 본인 확인 후 발급받은 코드를 입력하세요."
+        : "관리자가 기수를 배정하고 승인하면 로그인할 수 있습니다.";
+      $("#joinButton").textContent = reset ? "계정 설정" : "가입 신청";
+      return;
+    }
+    if (a === "studentReset") {
+      const u = by(D.users, id);
+      if (
+        !confirm(
+          u.name +
+            " 본인 확인을 마쳤나요? 기존 비밀번호와 세션이 즉시 무효화됩니다.",
+        )
+      )
+        return;
+      const code = await rpc("issueStudentReset", token, id, u.rev);
+      u.rev++;
+      u.passwordVersion = null;
+      render();
+      $("#inviteBox textarea").value = code;
+      $("#inviteBox").showModal();
+      $("#inviteBox textarea").select();
+      return;
+    }
+    if (a === "rejectSignup") {
+      if (!confirm("가입 신청을 반려할까요?")) return;
+      return mutate({ action: a, id, rev: by(D.applications, id).rev });
     }
     if (a === "hideInvite") {
       $("#inviteBox").close();
@@ -262,12 +327,6 @@
       $("#inviteBox").showModal();
       $("#inviteBox textarea").select();
       return;
-    }
-    if (a === "send") {
-      const email = $("#sign").elements.email;
-      if (!email.reportValidity()) return;
-      await rpc("requestCode", email.value);
-      return message("등록된 이메일이라면 인증번호가 발송됩니다.");
     }
     if (a === "dismiss") {
       $("#preview").close();
@@ -376,7 +435,7 @@
     if (!confirm(b.textContent + " 작업을 진행할까요?")) return;
     if (a === "batch") {
       const list = filtered().filter(
-          (x) => !filter.person || filter.person === x.id,
+          (x) => !x.movedTo && (!filter.person || filter.person === x.id),
         ),
         fail = [];
       for (const x of list) {
@@ -466,12 +525,47 @@
         $("#pinSetup").reset();
         return refresh("");
       }
+      if (f.id === "studentJoin") {
+        if (p.password !== p.repeat)
+          throw Error("비밀번호가 일치하지 않습니다.");
+        delete p.repeat;
+        const reset = !f.elements.resetCode.disabled;
+        const key = reset
+          ? await rpc(
+              "setStudentPassword",
+              p.resetCode.trim(),
+              p.username,
+              p.password,
+            )
+          : await rpc("studentSignup", {
+              ...p,
+              consent: f.elements.consent.checked,
+            });
+        f.reset();
+        f.hidden = true;
+        $("#sign").hidden = false;
+        $("#sign").elements.username.value = key;
+        $("#joinResult").textContent = reset
+          ? "설정이 완료되었습니다. 로그인하세요."
+          : "가입 신청 완료 · 관리자 승인 후 로그인할 수 있습니다.";
+        return;
+      }
       if (f.id === "sign") {
-        token = await rpc("login", p.email, p.code.trim());
+        f.elements.password.value = "";
+        token = await rpc("studentLogin", p.username, p.password);
         f.reset();
         return refresh("");
       }
-      if (!confirm("변경 내용을 저장할까요?")) return;
+      if (
+        !confirm(
+          f.dataset.action === "moveStudent"
+            ? "기수를 이동할까요? 이전 기수의 기록과 시간은 원래 기수에 보존되며 실습생은 다시 로그인해야 합니다."
+            : f.dataset.action === "approveSignup"
+              ? "신청자 본인과 기수를 확인했나요? 가입을 승인합니다."
+              : "변경 내용을 저장할까요?",
+        )
+      )
+        return;
       Object.assign(p, {
         action: f.dataset.action,
         id: f.dataset.id,

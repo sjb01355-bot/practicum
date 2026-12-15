@@ -5,7 +5,10 @@ function register_(d, p) {
   let u = email && d.Users.find((x) => x.email === email);
   if (u)
     check_(
-      u.role === "STUDENT" && p.role === u.role && name === u.name,
+      (!u.approval || u.approval === "APPROVED") &&
+        u.role === "STUDENT" &&
+        p.role === u.role &&
+        name === u.name,
       "이미 등록된 계정입니다.",
     );
   else u = add_(d.Users, { name, email, role: p.role, active: true });

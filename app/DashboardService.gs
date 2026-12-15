@@ -26,7 +26,15 @@ function dashboard_(d, u, selected) {
   };
   if (admin)
     Object.assign(result, {
-      users: d.Users.map((x) => ({
+      applications: d.Users.filter((x) =>
+        ["PENDING", "REJECTED"].includes(x.approval),
+      ).map((x) => ({
+        ...x,
+        profile: d.Students.find((s) => s.user === x.id),
+      })),
+      users: d.Users.filter(
+        (x) => !x.approval || x.approval === "APPROVED",
+      ).map((x) => ({
         ...x,
         canIssuePin:
           x.active &&
