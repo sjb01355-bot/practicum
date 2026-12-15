@@ -108,7 +108,7 @@ function fixture() {
     kind: "DailyLogs",
     rev: 0,
     answers: { 0: "<img src=x>", 1: "=SUM(A1)" },
-    rows: [{ time: "09:00", plan: "교육" }],
+    rows: [{ time: "09:00–18:00", plan: "교육" }],
   };
   return { a, b, e, staff, staff2, d, admin, send, run, log, type, cohort };
 }
@@ -334,6 +334,20 @@ if (process.env.BROWSER_TEST)
     await click("[data-a=in]");
     await click("[data-a=nav][data-id=실습일지]");
     await checkWidth();
+    const clocks = page.locator("#rows select");
+    assert.deepEqual(await clocks.evaluateAll((xs) => xs.map((x) => x.value)), [
+      "09",
+      "00",
+      "18",
+      "00",
+    ]);
+    await clocks.nth(1).selectOption("07");
+    await clocks.nth(2).selectOption("12");
+    await click("[data-a=add]");
+    await clocks.nth(4).selectOption("13");
+    await clocks.nth(6).selectOption("18");
+    await page.locator("#rows input").last().fill("오후 활동");
+    await checkWidth();
     await page.fill('[data-field="0"]', "오늘의 세부 내용");
     await page.fill('[data-field="1"]', "배운 점");
     await page.waitForFunction(() =>
@@ -341,10 +355,21 @@ if (process.env.BROWSER_TEST)
     );
     await click("[data-a=reload]");
     assert.equal(await page.inputValue('[data-field="0"]'), "오늘의 세부 내용");
+    assert.deepEqual(await clocks.evaluateAll((xs) => xs.map((x) => x.value)), [
+      "09",
+      "07",
+      "12",
+      "00",
+      "13",
+      "00",
+      "18",
+      "00",
+    ]);
     await click("[data-a=preview]");
     const preview = page.frameLocator("#preview iframe");
     await preview.locator(".journal").waitFor();
     assert.equal(await preview.locator(".slot").count(), 7);
+    assert.match(await preview.locator(".journal").innerText(), /09:07–12:00/);
     assert.match(
       await preview.locator(".journal").innerText(),
       /오늘의 세부 내용/,
@@ -870,3 +895,48 @@ if (process.env.BROWSER_TEST)
     await page.waitForSelector("#shell:visible");
     assert.match(await page.textContent("#who"), /실습생/);
   });
+
+test("old cohort can export existing final evaluation using HWP without rewriting answers", () => {
+  const { api, d, cohort, admin, e, a, send } = authFixture();
+  delete cohort.layout;
+  const r = send(a, "draft", {
+    kind: "FinalEvaluations",
+    rev: 0,
+    answers: { 0: date, 1: "저장된 답변" },
+  });
+  const before = JSON.stringify(r);
+  const request = { e: e.id, id: r.id, kind: r.kind, layout: "HWP1" };
+  const data = api.printData_(d, admin, request);
+  assert.equal(data.layout, "HWP1");
+  const html = api.previewPaper(api.session_(admin), request);
+  assert.match(html, /저장된 답변/);
+  assert.match(html, /미확인 · 초안/);
+  assert.match(html, /1\) 구체적이고 적절한 목표 설정 여부/);
+  const table = html
+    .split('<table class="meta FinalEvaluations">')[1]
+    .split("</table>")[0];
+  assert.equal((table.match(/<tr>/g) || []).length, 3);
+  assert.equal((table.match(/<td>/g) || []).length, 6);
+  assert.equal(api.paperHtml_(data), html);
+  assert.equal(JSON.stringify(r), before);
+  assert.equal(cohort.layout, undefined);
+  assert.throws(() => api.printData_(d, a, request));
+});
+test("journal range validation allows partial drafts but rejects missing, invalid and reversed times at submission", () => {
+  for (const time of [
+    "09:00",
+    "09:00–",
+    "25:00–26:00",
+    "12:00–11:59",
+    "09:07–09:07",
+    "09:60–10:01",
+  ]) {
+    const { a, send, log } = fixture();
+    const rows = [{ time, plan: "활동" }];
+    const r = send(a, "draft", { ...log, rows });
+    assert.throws(
+      () => send(a, "submit", { ...log, rows, rev: r.rev }),
+      /일과표/,
+    );
+  }
+});

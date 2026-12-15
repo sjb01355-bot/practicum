@@ -119,9 +119,12 @@
       ) +
       section(
         "실습기록철",
-        btn("pdf", "전체 PDF", "all") +
-          btn("pdf", "일지 모음", "DailyLogs") +
-          btn("pdf", "출근부", "Attendance"),
+        "<small>기수 기본 양식 · " +
+          (originalLayout() ? "한글 원본" : "기존 Google Docs") +
+          "</small>" +
+          exportButtons("전체 PDF", "all") +
+          exportButtons("일지 모음", "DailyLogs") +
+          exportButtons("출근부", "Attendance"),
       ) +
       section(
         x.closed ? "종결 완료" : "종결 전 확인",
@@ -146,10 +149,8 @@
   function attendance() {
     return (
       punches(by(D.students, D.e.id)) +
-      btn("pdf", "출근부 PDF", "Attendance") +
-      (originalLayout()
-        ? btn("sheet", "출근부 미리보기", "Attendance", "light")
-        : "") +
+      exportButtons("출근부 PDF", "Attendance") +
+      btn("sheet", "한글 양식 미리보기", "Attendance", "light") +
       (!student && !D.e.closed
         ? form(
             "absent",
@@ -228,15 +229,83 @@
         .join("")
     );
   }
-  function planRow(r) {
+  function timeChooser(label, value) {
+    const [hour, minute] = (value || "").split(":");
+    const part = (name, n, selected, unit) =>
+      '<select aria-label="' +
+      label +
+      " " +
+      unit +
+      '" class="' +
+      name +
+      '"><option value="">' +
+      unit +
+      "</option>" +
+      Array.from({ length: n }, (_, i) => {
+        const v = String(i).padStart(2, "0");
+        return (
+          '<option value="' +
+          v +
+          '"' +
+          (v === selected ? " selected" : "") +
+          ">" +
+          v +
+          "</option>"
+        );
+      }).join("") +
+      "</select>";
     return (
-      '<div class="row"><input aria-label="시간" value="' +
-      esc(r.time) +
-      '"><input aria-label="계획일정" value="' +
-      esc(r.plan) +
+      '<div class="clock-pair"><small>' +
+      label +
+      "</small>" +
+      part("hour", 24, hour, "시") +
+      "<span>:</span>" +
+      part("minute", 60, minute, "분") +
+      "</div>"
+    );
+  }
+  function planRow(r) {
+    const raw = r.time || "";
+    const parts = raw.match(
+      /^\s*((?:[01]?\d|2[0-3]):[0-5]\d)?\s*[-–—~∼〜～]\s*((?:[01]?\d|2[0-3]):[0-5]\d)?\s*$/,
+    );
+    const legacy = raw && !parts ? raw : "";
+    const from =
+      parts?.[1] || (/^([01]?\d|2[0-3]):[0-5]\d$/.test(raw) ? raw : "");
+    const to = parts?.[2] || "";
+    return (
+      '<div class="row"><div class="time-range" data-legacy="' +
+      esc(legacy) +
       '">' +
+      timeChooser("시작", from && from.padStart(5, "0")) +
+      timeChooser("종료", to && to.padStart(5, "0")) +
+      (legacy
+        ? '<small class="legacy-time">기존 시간 · ' + esc(legacy) + "</small>"
+        : "") +
+      '</div><label>계획일정<input aria-label="계획일정" maxlength="500" value="' +
+      esc(r.plan) +
+      '"></label>' +
       btn("remove", "삭제", "", "light") +
       "</div>"
+    );
+  }
+  function planTime(row) {
+    const box = row.querySelector(".time-range");
+    if (box.dataset.legacy) return box.dataset.legacy;
+    const values = Array.from(box.querySelectorAll(".clock-pair"), (pair) => {
+      const h = pair.querySelector(".hour").value,
+        m = pair.querySelector(".minute").value;
+      return h && m ? h + ":" + m : "";
+    });
+    return values.some(Boolean) ? values.join("–") : "";
+  }
+  function exportButtons(label, id = "") {
+    const action = id ? "pdf" : "single";
+    return (
+      btn(action, label + " · 한글 양식", id) +
+      (originalLayout()
+        ? ""
+        : btn(action + "Docs", label + " · 기존 Docs", id, "light"))
     );
   }
   function record() {
@@ -255,6 +324,7 @@
       r.rows ||
       D.schedules
         .filter((x) => x.date === day && x.cohort === D.e.cohort)
+        .sort((a, b) => a.from.localeCompare(b.from))
         .map((x) => ({ time: x.from + "–" + x.to, plan: x.activity }));
     const original = originalLayout(),
       agency = kind === "AgencyReports";
@@ -385,15 +455,13 @@
       "</fieldset>" +
       (editable
         ? btn("draft", "임시저장") +
-          btn("preview", "미리보기") +
+          btn("preview", "한글 양식 미리보기") +
           btn("submit", r.status === "REVISION_REQUESTED" ? "재제출" : "제출")
         : "") +
       (r.id
-        ? (original && !editable
-            ? btn("sheet", "양식 미리보기", kind, "light")
-            : "") +
+        ? (!editable ? btn("sheet", "한글 양식 미리보기", kind, "light") : "") +
           review(r) +
-          (!student || r.status === "APPROVED" ? btn("single", "문서 PDF") : "")
+          (!student || r.status === "APPROVED" ? exportButtons("문서 PDF") : "")
         : "")
     );
   }

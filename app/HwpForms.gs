@@ -126,7 +126,7 @@ function dailyPaper_(s) {
   const narratives = [
     ["실습<br>세부내용", s.body[0][1], 149],
     [
-      "실습생 의견<br><small>(배운 점, 의문사항, 건의 등 포함)</small>",
+      "실습생 의견<br>(배운 점,<br>의문사항,<br>건의 등<br>포함)",
       opinions,
       168,
     ],
@@ -285,27 +285,36 @@ function paperHtml_(data) {
   return (
     `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
   @page{size:A4;margin:30mm 20mm 20mm}
-  body{font:10pt/1.5 "Noto Sans CJK KR","Malgun Gothic",sans-serif;color:#111;margin:0}
+  body{font:12pt/1.5 "한컴 고딕","Noto Sans CJK KR","Malgun Gothic",sans-serif;color:#111;margin:0}
   .paper{page-break-before:always;overflow-wrap:anywhere;word-wrap:break-word}
   .paper:first-child{page-break-before:auto}
-  h1,.title{font-size:18pt;line-height:1.25;text-align:center;font-weight:bold}
-  h1{margin:0 0 22pt} h2{font-size:12pt;page-break-after:avoid}
-  table{width:100%;border-collapse:collapse;table-layout:fixed;margin:auto;text-align:center;font-size:9pt}
+  h1,.title{font-size:20pt;line-height:1.25;text-align:center;font-weight:bold}
+  h1{margin:0 0 26pt} h2{font-size:12pt;page-break-after:avoid}
+  table{width:100%;border-collapse:collapse;table-layout:fixed;margin:auto;text-align:center;font-size:10pt}
   th,td{border:.6pt solid #222;padding:1pt 2pt;word-break:break-all;vertical-align:middle}
-  th{background:#fff4fb; font-weight:600;word-break:keep-all}
+  th{background:#fff4fb; font-weight:500;word-break:keep-all}
   tr{page-break-inside:avoid}thead{display:table-header-group}
   .stamp{font-size:6.6pt;line-height:1.05;word-break:normal;overflow-wrap:anywhere}
-  .info,.note{font-size:9pt;margin-bottom:3pt}
-  .attendance th{height:41pt}.attendance td{height:23pt}
-  .journal{width:93%;margin-left:0}.journal th{padding:1pt;font-size:8.5pt}
-  .journal .title{font-size:18pt;height:38pt}
-  .journal td{height:20pt}.journal .slot td{height:18pt}
+  .info,.note{font-size:10.5pt;margin-bottom:3pt}
+  .attendance th{height:41pt;font-size:11pt;line-height:1.25}.attendance td{height:23pt}
+  .journal{width:92.8%;margin:3pt auto 0 0}
+  .journal th,.journal td{box-sizing:border-box;padding:1pt;line-height:1.22}
+  .journal th{font-size:10pt;font-weight:500}
+  .journal tr:first-child{height:18pt}
+  .journal tr:nth-child(2){height:23pt}
+  .journal tr:nth-child(3),.journal tr:nth-child(4){height:24pt}
+  .journal tr:nth-child(5){height:21pt}
+  .journal tr:nth-child(3) th,.journal tr:nth-child(4) th:first-child,.journal tr:nth-child(n+5) th{font-size:11pt}
+  .journal tr:nth-child(n+5) th:first-child{line-height:1.9}
+  .journal .title{font-size:20pt;height:41pt;font-weight:bold}
+  .journal tr:nth-child(4) td{font-size:9pt;word-break:keep-all}
+  .journal .slot td{height:21.25pt}
   .journal .written{text-align:left;vertical-align:top;padding:4pt;line-height:1.6;word-break:normal}
-  .meta{width:97%;margin-bottom:18pt}.meta.MidEvaluations{width:84%}.meta td{height:17pt}
-  .item{margin-top:9pt}.depth1,.depth2{margin:2pt 0 0 14pt;font-size:9.5pt}.depth2{margin-left:29pt}
+  .meta{width:97%;margin-bottom:18pt}.meta.MidEvaluations{width:84%}.meta td{height:17pt}.meta td,.meta th{line-height:1.22}
+  .item{margin-top:9pt}.depth1,.depth2{margin:2pt 0 0 14pt;font-size:10.5pt}.depth2{margin-left:29pt}
   .question{page-break-after:avoid}.answer{white-space:pre-wrap;orphans:2;widows:2;line-height:1.6;overflow-wrap:anywhere}
-  .MidEvaluations .answer{min-height:36pt}.FinalEvaluations .answer{min-height:37pt}.AgencyReports .item{line-height:1.25}.AgencyReports .answer{line-height:1.2}.AgencyReports .depth1{margin-top:1pt}
-  footer,.draft{font-size:8pt;text-align:right;color:#555;margin:6pt 0}
+  .MidEvaluations .answer{min-height:34pt}.FinalEvaluations .answer{min-height:35pt}.AgencyReports .item{line-height:1.25}.AgencyReports .answer{font-size:10pt;line-height:1.2}.AgencyReports .depth1{margin-top:1pt}
+  footer,.draft{font-size:8pt;text-align:right;color:#555;margin:4pt 0}.draft{line-height:10pt}
   @media screen{body{background:#eef1f5}.paper{background:#fff;min-width:150mm;max-width:170mm;margin:12px auto;padding:22px}}
   @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body>` +
@@ -325,7 +334,7 @@ function previewPaper(token, p) {
       allowed_(d, u, e) && (!e.closed || u.role !== "STUDENT" || e.download),
     );
     const c = get_(d.Cohorts, e.cohort);
-    check_(c.layout === "HWP1");
+
     if (p.kind === "Attendance") return paperHtml_(printData_(d, u, p, true));
     check_(kinds_().includes(p.kind));
     let r;

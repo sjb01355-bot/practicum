@@ -139,7 +139,7 @@ function printData_(d, u, p, preview = false) {
   const title = all ? "최종실습기록철" : sections[0].template.title;
   return {
     sections,
-    layout: c.layout || "DOCS",
+    layout: p.layout === "HWP1" ? "HWP1" : c.layout || "DOCS",
     title,
     all,
     incomplete,

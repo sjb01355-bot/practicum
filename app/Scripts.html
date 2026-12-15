@@ -125,7 +125,15 @@
         .forEach((el) => {
           if (el.tagName === "FORM") el.closest("details")?.remove();
           else if (
-            !["pdf", "single", "sheet", "record", "open"].includes(el.dataset.a)
+            ![
+              "pdf",
+              "single",
+              "pdfDocs",
+              "singleDocs",
+              "sheet",
+              "record",
+              "open",
+            ].includes(el.dataset.a)
           )
             el.remove();
         });
@@ -150,8 +158,8 @@
       .querySelectorAll("[data-field]")
       .forEach((x) => (answers[x.dataset.field] = x.value));
     const rows = Array.from(document.querySelectorAll("#rows .row"), (r) => ({
-      time: r.children[0].value,
-      plan: r.children[1].value,
+      time: planTime(r),
+      plan: r.querySelector("input").value,
     }));
     return { e: D.e.id, kind, date: day, answers, rows, rev: current.rev };
   }
@@ -333,7 +341,7 @@
       $("#preview article").replaceChildren();
       return;
     }
-    if (a === "sheet" || (a === "preview" && originalLayout())) {
+    if (a === "sheet" || a === "preview") {
       const request =
         a === "preview"
           ? collect()
@@ -345,29 +353,6 @@
       frame.style.cssText = "width:100%;height:72vh;border:0";
       frame.srcdoc = html;
       $("#preview article").replaceChildren(frame);
-      return $("#preview").showModal();
-    }
-    if (a === "preview") {
-      const p = collect(),
-        t = D.templates.find((x) => x.kind === kind);
-      $("#preview article").innerHTML =
-        "<h2>" +
-        esc(t.title) +
-        "</h2>" +
-        esc(D.header.name + " " + (kind === "DailyLogs" ? day : "")) +
-        p.rows
-          .map((x) => "<p>" + esc(x.time + " " + x.plan) + "</p>")
-          .join("") +
-        t.fields
-          .map(
-            (f) =>
-              "<b>" +
-              esc(f.label) +
-              "</b><p>" +
-              esc(p.answers[f.index]) +
-              "</p>",
-          )
-          .join("");
       return $("#preview").showModal();
     }
     if (a === "add" || a === "remove") {
@@ -426,11 +411,12 @@
       else render();
       return;
     }
-    if (a === "pdf" || a === "single")
+    if (["pdf", "single", "pdfDocs", "singleDocs"].includes(a))
       return download({
         e: D.e.id,
         kind: id || kind,
-        id: a === "single" ? current.id : "",
+        id: a.startsWith("single") ? current.id : "",
+        layout: a.endsWith("Docs") ? "DOCS" : "HWP1",
       });
     if (!confirm(b.textContent + " 작업을 진행할까요?")) return;
     if (a === "batch") {
@@ -586,6 +572,22 @@
   });
   document.addEventListener("change", (event) => {
     const x = event.target;
+    if (x.matches("#rows select")) {
+      const box = x.closest(".time-range"),
+        pair = x.closest(".clock-pair");
+      box.dataset.legacy = "";
+      box.querySelector(".legacy-time")?.remove();
+      if (
+        x.className === "hour" &&
+        !pair.querySelector(".minute").value &&
+        x.value
+      )
+        pair.querySelector(".minute").value = "00";
+      if (x.className === "hour" && !x.value)
+        pair.querySelector(".minute").value = "";
+      edited();
+      return;
+    }
     if (x.closest("form") || x.closest("#editor")) return;
     const k = x.name,
       v = x.value;
