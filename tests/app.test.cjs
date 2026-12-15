@@ -408,3 +408,74 @@ test("Sheets batch model, append/update and long Korean text round trip", () => 
   assert.equal(context.read_().DailyLogs[0].body, "수정");
   assert.equal(context.read_().DailyLogs.length, 1);
 });
+test("setupSystem twice retains user, registration and template identifiers", () => {
+  const sheets = new Map(),
+    props = new Map([["OWNER_EMAIL", "owner@example.org"]]);
+  const make = (name) => {
+    const id = sheets.size;
+    const s = {
+      getSheetId: () => id,
+      getLastRow: () => (s.header ? 1 : 0),
+      appendRow: (row) => (s.header = row),
+      getRange: () => ({ getValue: () => s.header[0] }),
+      setName: (n) => {
+        sheets.delete(name);
+        sheets.set(n, s);
+      },
+    };
+    sheets.set(name, s);
+    return s;
+  };
+  const book = {
+    setSpreadsheetTimeZone() {},
+    getSheets: () => Array.from(sheets.values()),
+    getId: () => "TEST",
+    getSheetByName: (n) => sheets.get(n),
+    insertSheet: make,
+  };
+  const user = () => ({ getEmail: () => props.get("OWNER_EMAIL") });
+  context.Session = { getActiveUser: user, getEffectiveUser: user };
+  context.PropertiesService = {
+    getScriptProperties: () => ({
+      getProperty: (k) => props.get(k),
+      setProperty: (k, v) => props.set(k, v),
+    }),
+  };
+  context.prop_ = (k) => props.get(k);
+  context.SpreadsheetApp = {
+    create: () => {
+      make("Sheet1");
+      return book;
+    },
+    openById: () => book,
+    flush() {},
+  };
+  context.DriveApp.createFolder = () => ({ getId: () => "root" });
+  context.DriveApp.getFileById = () => ({
+    moveTo() {},
+    getName: () => "template",
+  });
+  const store = context.tables_().map(() => []);
+  context.Sheets = {
+    Spreadsheets: {
+      Values: {
+        batchGet: () => ({ valueRanges: store.map((values) => ({ values })) }),
+      },
+      batchUpdate: ({ requests }) => {
+        for (const { appendCells: x } of requests)
+          store[x.sheetId].push(
+            x.rows[0].values.map((v) => v.userEnteredValue.stringValue),
+          );
+      },
+    },
+  };
+  context.read_ = originalRead;
+  context.setupSystem();
+  props.set("TEST_DB_ID", "TEST");
+  context.createTestData();
+  const before = JSON.stringify(context.read_());
+  context.setupSystem();
+  assert.equal(sheets.size, 22);
+  assert.equal(context.read_().Enrollments.length, 1);
+  assert.equal(JSON.stringify(context.read_()), before);
+});

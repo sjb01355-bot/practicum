@@ -1,0 +1,13 @@
+{
+  "name": "yangju-practicum",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --test tests/*.cjs",
+    "test:browser": "DOM_TEST=1 BROWSER_TEST=1 node --test tests/*.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0",
+    "playwright-core": "1.66.0"
+  }
+}
