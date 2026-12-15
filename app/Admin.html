@@ -37,7 +37,7 @@
           { id: "STAFF", name: "직원" },
           { id: "ADMIN", name: "관리자" },
         ]) +
-          input("email", "이메일", "", "email") +
+          input("email", "이메일 (실습생 필수, 직원 선택)", "", "email") +
           input("name", "성명") +
           co() +
           fields({
@@ -60,6 +60,10 @@
             (u) =>
               "<p>" +
               esc(u.name + " · " + u.role + " · " + u.email) +
+              (u.role !== "STUDENT"
+                ? " · " + esc(u.pinVersion ? "ID " + u.loginId : "PIN 미등록")
+                : "") +
+              (u.canIssuePin ? btn("issuePin", "등록 코드 발급", u.id) : "") +
               btn("toggle", u.active ? "비활성화" : "활성화", u.id, "light") +
               (u.role === "STAFF"
                 ? cs

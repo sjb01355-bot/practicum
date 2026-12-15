@@ -225,9 +225,43 @@
   }
   async function click(b) {
     const { a, id } = b.dataset;
-    if (a === "workspace") {
-      token = await rpc("workspaceLogin");
-      return refresh("");
+    if (a === "studentLogin" || a === "staffLogin") {
+      const staff = a === "staffLogin";
+      $("#sign").hidden = staff;
+      $("#employees").hidden = !staff;
+      for (const button of document.querySelectorAll(
+        "#loginBox .line button",
+      )) {
+        const selected = button.dataset.a === a;
+        button.classList.toggle("light", !selected);
+        button.setAttribute("aria-pressed", String(selected));
+      }
+      $("#sign").reset();
+      $("#pinSign").reset();
+      $("#pinSetup").reset();
+      return;
+    }
+    if (a === "hideInvite") {
+      $("#inviteBox").close();
+      return;
+    }
+    if (a === "issuePin") {
+      const user = by(D.users, id);
+      if (
+        !confirm(
+          user.name +
+            "님의 기존 PIN과 로그인 세션이 즉시 무효화됩니다. 등록 코드를 발급할까요?",
+        )
+      )
+        return;
+      const code = await rpc("issuePin", token, id, user.rev);
+      user.rev++;
+      user.pinVersion = null;
+      render();
+      $("#inviteBox textarea").value = code;
+      $("#inviteBox").showModal();
+      $("#inviteBox textarea").select();
+      return;
     }
     if (a === "send") {
       const email = $("#sign").elements.email;
@@ -387,6 +421,9 @@
     } else Object.assign(p, { date: day, kind, rev: current.rev });
     await mutate(p);
   }
+  $("#inviteBox").addEventListener("close", () => {
+    $("#inviteBox textarea").value = "";
+  });
   document.addEventListener("click", (event) => {
     const b = event.target.closest("button[data-a]");
     if (b) run(() => click(b));
@@ -396,6 +433,21 @@
     const f = event.target,
       p = Object.fromEntries(new FormData(f));
     run(async () => {
+      if (f.id === "pinSetup") {
+        if (p.pin !== p.repeat) throw Error("PIN이 일치하지 않습니다.");
+        const key = await rpc("activatePin", p.code.trim(), p.loginId, p.pin);
+        f.reset();
+        $("#enrol").open = false;
+        $("#pinSign").elements.loginId.value = key;
+        return message("등록했습니다. 새 PIN으로 로그인하세요.");
+      }
+      if (f.id === "pinSign") {
+        f.elements.pin.value = "";
+        token = await rpc("pinLogin", p.loginId, p.pin);
+        f.reset();
+        $("#pinSetup").reset();
+        return refresh("");
+      }
       if (f.id === "sign") {
         token = await rpc("login", p.email, p.code.trim());
         f.reset();

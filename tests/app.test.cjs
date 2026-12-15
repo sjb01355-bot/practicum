@@ -479,3 +479,134 @@ test("setupSystem twice retains user, registration and template identifiers", ()
   assert.equal(context.read_().Enrollments.length, 1);
   assert.equal(JSON.stringify(context.read_()), before);
 });
+
+function authFixture() {
+  const f = fixture(),
+    { admin, d } = f;
+  const props = new Map([["OWNER_EMAIL", admin.email]]);
+  const user = () => ({ getEmail: () => admin.email });
+  const api = vm.createContext({
+    Utilities: context.Utilities,
+    LockService: context.LockService,
+    CacheService: context.CacheService,
+    Session: { getActiveUser: user, getEffectiveUser: user },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => props.get(k) || null,
+        setProperty: (k, v) => props.set(k, v),
+        deleteProperty: (k) => props.delete(k),
+      }),
+    },
+    MailApp: {
+      sendEmail() {
+        throw Error("unexpected email");
+      },
+    },
+  });
+  vm.runInContext(fs.readFileSync("deploy/Code.gs", "utf8"), api);
+  api.read_ = () => d;
+  api.save_ = () => {};
+  return { ...f, api, props };
+}
+test("staff and admin cannot use OTP, stale session or Workspace login", () => {
+  const { api, d, staff, admin } = authFixture();
+  assert.equal(api.workspaceLogin, undefined);
+  for (const u of [staff, admin]) {
+    api.requestCode(u.email);
+    cache.set(
+      "otp:" + u.email,
+      JSON.stringify({ code: "dummy", expires: Date.now() + 10000 }),
+    );
+    assert.throws(() => api.login(u.email, "dummy"));
+    cache.set("session:old", u.id + ":" + u.rev);
+    assert.throws(() => api.auth_(d, "old"));
+  }
+});
+test("owner activation, one-time setup, bcrypt, PIN lockout and session revocation", () => {
+  const { api, props, admin, staff, a, d } = authFixture();
+  api.prepareOwnerPin_();
+  const code = props.get("OWNER_ACTIVATION");
+  const pin = "05382691";
+  assert.throws(() => api.activatePin(code, "owner", "111111"));
+  api.activatePin(code, "owner", pin);
+  assert.throws(() => api.activatePin(code, "owner", pin));
+  assert.equal(props.has("OWNER_ACTIVATION"), false);
+  const token = api.pinLogin("OWNER", pin);
+  assert.equal(api.auth_(d, token).id, admin.id);
+  assert.throws(() => api.issuePin(token, a.id, a.rev));
+  const invite = api.issuePin(token, staff.id, staff.rev);
+  assert.throws(() => api.activatePin(invite, "owner", pin));
+  api.activatePin(invite, "worker", pin);
+  const staffToken = api.pinLogin("worker", pin);
+  assert.throws(() => api.issuePin(staffToken, admin.id, admin.rev));
+  const key = "pin:" + staff.id;
+  const rec = JSON.parse(props.get(key));
+  assert.match(rec.hash, /^\$2b\$10\$/);
+  assert.notEqual(rec.hash, JSON.parse(props.get("pin:" + admin.id)).hash);
+  assert.ok(!JSON.stringify(api.load(token, "")).includes(rec.hash));
+  assert.ok(!JSON.stringify(d).includes(pin));
+  for (let i = 0; i < 5; i++)
+    assert.throws(() => api.pinLogin("worker", "654987"));
+  assert.throws(() => api.pinLogin("worker", pin));
+  assert.ok(JSON.parse(props.get(key)).until > Date.now());
+  const next = api.issuePin(token, staff.id, staff.rev);
+  assert.throws(() => api.auth_(d, staffToken));
+  api.activatePin(next, "worker", "841295");
+  assert.throws(() => api.pinLogin("worker", pin));
+  const fresh = api.pinLogin("worker", "841295");
+  staff.active = false;
+  assert.throws(() => api.pinLogin("worker", "841295"));
+  assert.throws(() => api.auth_(d, fresh));
+});
+if (process.env.BROWSER_TEST)
+  test("mobile PIN registration and login using bundled server", async (t) => {
+    const { api, props } = authFixture();
+    api.prepareOwnerPin_();
+    const browser = await require("playwright-core").chromium.launch({
+      executablePath: process.env.CHROME || "/usr/bin/chromium",
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 375, height: 800 },
+    });
+    page.setDefaultTimeout(5000);
+    await page.exposeFunction("mockRpc", (name, ...args) => api[name](...args));
+    await page.setContent(html);
+    await page.evaluate(() => {
+      rpc = window.mockRpc;
+    });
+    await page.click("[data-a=staffLogin]");
+    await page.click("#enrol summary");
+    await page.fill("#pinSetup [name=code]", props.get("OWNER_ACTIVATION"));
+    await page.fill("#pinSetup [name=loginId]", "manager");
+    await page.fill("#pinSetup [name=pin]", "037492");
+    await page.fill("#pinSetup [name=repeat]", "037492");
+    await page.click("#pinSetup button");
+    await page.waitForSelector("#pinSetup", { state: "hidden" });
+    await page.fill("#pinSign [name=pin]", "037492");
+    await page.click("#pinSign button");
+    await page.waitForSelector("#shell");
+    assert.match(await page.textContent("#who"), /관리자/);
+    await page.click("[data-id=관리]");
+    await page.once("dialog", (d) => d.accept());
+    await page.locator("[data-a=issuePin]").first().click();
+    await page.waitForSelector("#inviteBox[open]");
+    assert.ok((await page.inputValue("#inviteBox textarea")).length > 100);
+    await page.click("[data-a=hideInvite]");
+    await page.waitForFunction(
+      () => !document.querySelector("#inviteBox textarea").value,
+    );
+  });
+
+test("employee emails are optional, student emails required", () => {
+  const { d } = fixture();
+  for (const role of ["STAFF", "STAFF", "ADMIN"])
+    assert.equal(
+      context.register_(d, { role, name: "담당자", email: "" }).email,
+      "",
+    );
+  assert.throws(
+    () => context.register_(d, { role: "STUDENT", name: "학생", email: "" }),
+    /이메일|필수/,
+  );
+});

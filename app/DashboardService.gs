@@ -26,7 +26,14 @@ function dashboard_(d, u, selected) {
   };
   if (admin)
     Object.assign(result, {
-      users: d.Users,
+      users: d.Users.map((x) => ({
+        ...x,
+        canIssuePin:
+          x.active &&
+          x.email !== prop_("OWNER_EMAIL") &&
+          (x.role === "STAFF" ||
+            (x.role === "ADMIN" && u.email === prop_("OWNER_EMAIL"))),
+      })),
       scopes: d.UserScopes,
       documents: d.Documents.slice(-100),
     });
@@ -34,13 +41,11 @@ function dashboard_(d, u, selected) {
   const c = get_(cohorts, e.cohort);
   const own = (r) => r.e === e.id;
   const documents = kinds_().flatMap((k) =>
-    d[k]
-      .filter(own)
-      .map((r) => ({
-        ...r,
-        rows: rows_(d, r),
-        comments: d.Supervision.filter((x) => x.log === r.id),
-      })),
+    d[k].filter(own).map((r) => ({
+      ...r,
+      rows: rows_(d, r),
+      comments: d.Supervision.filter((x) => x.log === r.id),
+    })),
   );
   return {
     ...result,

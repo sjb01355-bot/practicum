@@ -1,8 +1,8 @@
 function register_(d, p) {
-  const email = email_(p.email),
+  const email = p.role !== "STUDENT" && !p.email ? "" : email_(p.email),
     name = text_(p.name);
   check_(["ADMIN", "STAFF", "STUDENT"].includes(p.role));
-  let u = d.Users.find((x) => x.email === email);
+  let u = email && d.Users.find((x) => x.email === email);
   if (u)
     check_(
       u.role === "STUDENT" && p.role === u.role && name === u.name,

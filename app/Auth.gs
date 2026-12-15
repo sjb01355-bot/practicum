@@ -7,7 +7,9 @@ function email_(value) {
   return email;
 }
 function account_(d, email) {
-  return d.Users.find((u) => u.email === email && u.active);
+  return d.Users.find(
+    (u) => u.role === "STUDENT" && u.email === email && u.active,
+  );
 }
 function requestCode(email) {
   email = email_(email);
@@ -47,16 +49,22 @@ function login(email, code) {
     }
     const u = account_(read_(), email);
     check_(u);
-    const token = id_() + id_();
-    c.put("session:" + token, u.id + ":" + u.rev, 1800);
-    return token;
+    return session_(u);
   });
+}
+function sessionValue_(u) {
+  return [u.id, u.rev, u.role, u.pinVersion || "email"].join(":");
+}
+function session_(u) {
+  const token = id_() + id_();
+  CacheService.getScriptCache().put("session:" + token, sessionValue_(u), 1800);
+  return token;
 }
 function auth_(d, token) {
   const c = CacheService.getScriptCache(),
     key = "session:" + token,
     v = c.get(key);
-  const u = d.Users.find((x) => x.active && x.id + ":" + x.rev === v);
+  const u = d.Users.find((x) => x.active && sessionValue_(x) === v);
   check_(u, "로그인이 만료되었습니다. 다시 로그인하세요.");
   c.put(key, v, 1800);
   return u;
@@ -74,22 +82,127 @@ function allowed_(d, u, e) {
     (u.role === "STUDENT" && u.id === e.user && (!e.closed || e.view))
   );
 }
-// Only accept the identity Google supplies for the visitor. Never fall back to the deployer.
-function workspaceLogin() {
-  const email = Session.getActiveUser().getEmail().toLowerCase();
-  check_(
-    email,
-    "Google 계정 정보를 확인할 수 없습니다. 이메일 인증을 사용하세요.",
+
+function employee_(u) {
+  return u && u.active && ["STAFF", "ADMIN"].includes(u.role);
+}
+
+// Owner recovery runs only from the project editor, never via google.script.run.
+function prepareOwnerPin_() {
+  const email = owner_();
+  tx_((d) => {
+    const u = d.Users.find((x) => x.email === email && x.role === "ADMIN");
+    check_(employee_(u));
+    const code = issuePin_(d, u, u, u.rev);
+    props_().setProperty("OWNER_ACTIVATION", code);
+  });
+}
+function issuePin_(d, actor, u, rev) {
+  check_(employee_(u));
+  const nonce = id_();
+  update_(u, { rev }, { pinVersion: null, activation: nonce });
+  const code = u.id + "." + nonce + "." + id_();
+  props_().setProperty(
+    "invite:" + u.id,
+    JSON.stringify({ code, expires: Date.now() + 900000 }),
   );
-  return locked_(() => {
-    const user = account_(read_(), email);
-    check_(user);
-    const token = id_() + id_();
-    CacheService.getScriptCache().put(
-      "session:" + token,
-      user.id + ":" + user.rev,
-      1800,
+  audit_(d, actor, { action: "PIN_ISSUED" }, u);
+  return code;
+}
+function issuePin(token, id, rev) {
+  return tx_((d) => {
+    const actor = auth_(d, token),
+      u = get_(d.Users, id);
+    check_(
+      actor.role === "ADMIN" &&
+        u.email !== prop_("OWNER_EMAIL") &&
+        (u.role === "STAFF" || actor.email === prop_("OWNER_EMAIL")),
     );
-    return token;
+    return issuePin_(d, actor, u, rev);
+  });
+}
+function activatePin(code, loginId, pin) {
+  check_(
+    typeof code === "string" &&
+      /^[a-f0-9-]{36}\.[a-f0-9-]{36}\.[a-f0-9-]{36}$/.test(code),
+    "등록 코드를 확인하세요.",
+  );
+  return tx_((d) => {
+    const [id, nonce] = code.split("."),
+      u = get_(d.Users, id);
+    const invite = JSON.parse(prop_("invite:" + id) || "null");
+    check_(
+      employee_(u) &&
+        u.activation === nonce &&
+        invite &&
+        invite.code === code &&
+        invite.expires > Date.now(),
+      "등록 코드가 만료되었거나 올바르지 않습니다.",
+    );
+    const key = text_(loginId, 32).toLowerCase();
+    check_(
+      /^[a-z0-9][a-z0-9._-]{2,31}$/.test(key) &&
+        !d.Users.some((x) => x.id !== id && x.loginId === key),
+      "중복되거나 사용할 수 없는 ID입니다.",
+    );
+    check_(
+      typeof pin === "string" &&
+        /^\d{6,12}$/.test(pin) &&
+        !/^(\d)\1+$/.test(pin) &&
+        !"01234567890123456789".includes(pin) &&
+        !"98765432109876543210".includes(pin),
+      "반복·연속 숫자를 피해 6~12자리 PIN을 정하세요.",
+    );
+    const bcrypt = bcrypt_();
+    const bytes = id_()
+      .replace(/-/g, "")
+      .match(/../g)
+      .map((x) => parseInt(x, 16));
+    const hash = bcrypt.hashSync(
+      pin,
+      "$2b$10$" + bcrypt.encodeBase64(bytes, 16),
+    );
+    const version = id_();
+    props_().setProperty(
+      "pin:" + id,
+      JSON.stringify({ version, hash, failures: 0, until: 0 }),
+    );
+    props_().deleteProperty("invite:" + id);
+    if (u.email === prop_("OWNER_EMAIL"))
+      props_().deleteProperty("OWNER_ACTIVATION");
+    update_(
+      u,
+      { rev: u.rev },
+      { loginId: key, pinVersion: version, activation: null },
+    );
+    audit_(d, u, { action: "PIN_ACTIVATED" }, u);
+    return key;
+  });
+}
+function pinLogin(loginId, pin) {
+  const msg =
+    "ID 또는 PIN을 확인하세요. 5회 실패 시 15분간 로그인이 제한됩니다.";
+  check_(typeof pin === "string" && /^\d{6,12}$/.test(pin), msg);
+  const key = text_(loginId, 32).toLowerCase();
+  return locked_(() => {
+    const u = read_().Users.find(
+      (x) => employee_(x) && x.loginId === key && x.pinVersion,
+    );
+    check_(u, msg);
+    const property = "pin:" + u.id,
+      record = JSON.parse(prop_(property) || "null");
+    check_(
+      record && record.version === u.pinVersion && record.until <= Date.now(),
+      msg,
+    );
+    const ok = bcrypt_().compareSync(pin, record.hash);
+    record.failures = ok ? 0 : record.failures + 1;
+    if (record.failures >= 5) {
+      record.until = Date.now() + 900000;
+      record.failures = 0;
+    }
+    props_().setProperty(property, JSON.stringify(record));
+    check_(ok, msg);
+    return session_(u);
   });
 }

@@ -7,7 +7,7 @@
 |시트|주요 필드와 관계|
 |---|---|
 |Settings|name, address, phone, latest(최신 의견만 출력)|
-|Users|email, name, role, active. 이메일 고유|
+|Users|email, name, role, active. 입력된 이메일 고유. 직원은 loginId(고유), pinVersion(변경 식별자), activation(등록 요청 식별자) 사용. PIN 해시는 스크립트 속성에 별도 보관|
 |UserScopes|user, cohort, active. 직원과 기수 쌍 고유|
 |PracticeTypes|name, version|
 |Cohorts|type → PracticeTypes, name, year, version, start, end, from, to, rest, target, supervisor, manager, active|
