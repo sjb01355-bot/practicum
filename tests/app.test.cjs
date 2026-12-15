@@ -524,7 +524,7 @@ test("staff and admin cannot use OTP, stale session or Workspace login", () => {
 });
 test("owner activation, one-time setup, bcrypt, PIN lockout and session revocation", () => {
   const { api, props, admin, staff, a, d } = authFixture();
-  api.prepareOwnerPin_();
+  api.prepareOwnerPin();
   const code = props.get("OWNER_ACTIVATION");
   const pin = "05382691";
   assert.throws(() => api.activatePin(code, "owner", "111111"));
@@ -561,7 +561,7 @@ test("owner activation, one-time setup, bcrypt, PIN lockout and session revocati
 if (process.env.BROWSER_TEST)
   test("mobile PIN registration and login using bundled server", async (t) => {
     const { api, props } = authFixture();
-    api.prepareOwnerPin_();
+    api.prepareOwnerPin();
     const browser = await require("playwright-core").chromium.launch({
       executablePath: process.env.CHROME || "/usr/bin/chromium",
     });
@@ -609,4 +609,14 @@ test("employee emails are optional, student emails required", () => {
     () => context.register_(d, { role: "STUDENT", name: "학생", email: "" }),
     /이메일|필수/,
   );
+});
+
+test("owner PIN entry point rejects other and unidentified callers", () => {
+  const { api, props, admin } = authFixture();
+  for (const email of ["other@example.org", ""]) {
+    api.Session.getActiveUser = () => ({ getEmail: () => email });
+    assert.throws(() => api.prepareOwnerPin(), /권한/);
+    assert.equal(props.has("OWNER_ACTIVATION"), false);
+    assert.equal(admin.rev, 1);
+  }
 });

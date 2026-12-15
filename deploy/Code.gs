@@ -299,8 +299,8 @@ function employee_(u) {
   return u && u.active && ["STAFF", "ADMIN"].includes(u.role);
 }
 
-// Owner recovery runs only from the project editor, never via google.script.run.
-function prepareOwnerPin_() {
+// Visible in the editor. Always verify the active and effective owner before any changes.
+function prepareOwnerPin() {
   const email = owner_();
   tx_((d) => {
     const u = d.Users.find((x) => x.email === email && x.role === "ADMIN");
