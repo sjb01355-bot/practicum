@@ -10,7 +10,7 @@
 |Users|email, name, role, active. 입력된 이메일 고유. 직원은 loginId(고유), pinVersion(변경 식별자), activation(등록 요청 식별자) 사용. PIN 해시는 스크립트 속성에 별도 보관|
 |UserScopes|user, cohort, active. 직원과 기수 쌍 고유|
 |PracticeTypes|name, version|
-|Cohorts|type → PracticeTypes, name, year, version, start, end, from, to, rest, target, supervisor, manager, active|
+|Cohorts|layout(HWP1 또는 DOCS), type → PracticeTypes, name, year, version, start, end, from, to, rest, target, supervisor, manager, active|
 |Students|user, no, school, department, grade, phone, emergency, professor|
 |Enrollments|student → Students, user, cohort, start, end, target, supervisor, closed, view, download, by, exception, incomplete|
 |Schedules|cohort, date, from, to, activity, team, staff, place, note, cancelled|
@@ -26,7 +26,7 @@
 |FormFields|template → FormTemplates, index, level, label, input|
 |SubmissionSettings|cohort, kind, start, end|
 |Approvals|target, version, from, status, actor, reason, snapshot|
-|Documents|e, kind, file → Drive PDF, name, versions, by|
+|Documents|e, kind, layout, file → Drive PDF, name, versions, by|
 |AuditLogs|actor, action, target, version, at|
 
 문서 공통 필드는 e, kind, template, date, status, answers, updated, signed, confirmed, reason, header이다. 일지 이외에는 date가 비어 있으며 평가일은 answers에 있다. header는 제출 시의 기본정보이며 제출과 재제출 때 Approvals에도 자료를 보존한다. 실습일지 일과표는 원래 일정과 독립적으로 버전별 저장한다.

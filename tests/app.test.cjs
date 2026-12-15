@@ -296,6 +296,25 @@ if (process.env.BROWSER_TEST)
     await page.exposeFunction("mockRpc", (name, token, p) => {
       if (name === "login") return "token";
       if (name === "load") return dashboard_(d, actor, p);
+      if (name === "previewPaper") {
+        const snapshot = structuredClone(d);
+        const r = context.form_(
+          snapshot,
+          actor,
+          e,
+          d.Cohorts[0],
+          { ...p, action: "draft" },
+          at,
+        );
+        return context.paperHtml_(
+          printData_(
+            snapshot,
+            actor,
+            { e: e.id, id: r.id, kind: p.kind },
+            true,
+          ),
+        );
+      }
       if (name === "change") {
         const r = dispatch_(d, actor, p, at);
         return { id: r.id, rev: r.rev, status: r.status };
@@ -334,6 +353,13 @@ if (process.env.BROWSER_TEST)
     await click("[data-a=reload]");
     assert.equal(await page.inputValue('[data-field="0"]'), "오늘의 세부 내용");
     await click("[data-a=preview]");
+    const preview = page.frameLocator("#preview iframe");
+    await preview.locator(".journal").waitFor();
+    assert.equal(await preview.locator(".slot").count(), 7);
+    assert.match(
+      await preview.locator(".journal").innerText(),
+      /오늘의 세부 내용/,
+    );
     await click("[data-a=dismiss]");
     await click("[data-a=submit]");
     assert.equal(d.DailyLogs[0].status, "SUBMITTED");
@@ -619,4 +645,92 @@ test("owner PIN entry point rejects other and unidentified callers", () => {
     assert.equal(props.has("OWNER_ACTIVATION"), false);
     assert.equal(admin.rev, 1);
   }
+});
+
+test("HWP numbering, merged headers and immutable answer keys", () => {
+  const { d, a, e, send, log } = fixture();
+  const ts = dashboard_(d, a, e.id).templates;
+  const labels = (k) => ts.find((t) => t.kind === k).fields.map((f) => f.label);
+  assert.equal(labels("FinalEvaluations")[18], "(1) 시간 준수, 과제제출");
+  assert.equal(
+    labels("FinalEvaluations")[20],
+    "2) 직원과의 관계(실습지도자, 타직원, 타 전문직 직원)",
+  );
+  assert.equal(labels("FinalEvaluations")[30], "2) 실습지도 자체에 대한 평가");
+  assert.equal(labels("FinalEvaluations")[32], "(2) 대학 실습지도");
+  assert.equal(
+    labels("AgencyReports")[12],
+    "(4) 기관의 대상층 및 주요사업에 대한 실습생의 평가",
+  );
+  for (const t of ts.slice(2)) {
+    const answers = Object.fromEntries(
+      t.fields
+        .filter((x) => x.input)
+        .map((f) => [
+          f.index,
+          f.label === "실습평가일" ? date : "응답-" + f.index + "!",
+        ]),
+    );
+    const r = send(a, "draft", { ...log, kind: t.kind, answers });
+    const data = printData_(d, a, { kind: t.kind, e: e.id, id: r.id }, true);
+    const page = context.paperHtml_(data);
+    for (const value of Object.values(answers))
+      assert.ok(page.includes(value), value);
+    if (t.kind === "AgencyReports")
+      assert.match(page, /기관주소<\/th><td colspan="3">/);
+    else assert.ok(page.includes(t.note));
+    assert.ok(page.includes("미확인 · 초안"));
+  }
+});
+test("HWP attendance paginates in groups of twenty without creating attendance", () => {
+  const { a, d, e, send, staff } = fixture();
+  send(a, "in");
+  send(a, "out", { rev: 1 }, date + " 18:00:00");
+  send(staff, "confirm", { rev: 2 });
+  const data = printData_(d, a, { kind: "Attendance", e: e.id });
+  const section = data.sections[0];
+  assert.equal(context.attendancePaper_(section)[0].match(/<tr>/g).length, 21);
+  for (let i = 2; i <= 21; i++)
+    section.grid.push([
+      "2027-07-" + String(i).padStart(2, "0"),
+      "",
+      "",
+      "미확인",
+      "미확인",
+      "결근",
+      "",
+    ]);
+  const pages = context.attendancePaper_(section);
+  assert.equal(pages.length, 2);
+  assert.ok(pages[1].includes("07/21") && !pages[1].includes("09:00"));
+  assert.equal(d.Attendance.length, 1);
+});
+test("preview cannot cross enrollments, write a draft, disclose markup or grant PDF access", () => {
+  const { api, d, a, e, b, log, send } = authFixture();
+  const token = api.session_(a);
+  const before = JSON.stringify(d);
+  const html = api.previewPaper(token, { ...log, date, e: e.id });
+  assert.ok(html.includes("&lt;img src=x&gt;"));
+  assert.ok(!html.includes("<img"));
+  assert.equal(JSON.stringify(d), before);
+  assert.throws(() => api.previewPaper(token, { ...log, date, e: b.id }));
+  assert.throws(() => api.previewPaper(token, { e: e.id, kind: "all" }));
+  send(a, "draft", log);
+  assert.throws(() =>
+    api.pdf(token, { e: e.id, kind: "DailyLogs", preview: true }),
+  );
+});
+test("legacy cohort layout preserved and large journal answers continue on a separate page", () => {
+  const { d, a, admin, cohort, e, log, send } = fixture();
+  const long = "가나다라".repeat(4900) + "마지막 문장";
+  send(a, "draft", { ...log, answers: { 0: long } });
+  const query = { kind: "DailyLogs", e: e.id };
+  const data = printData_(d, admin, query);
+  const pages = context.dailyPaper_(data.sections[0]);
+  assert.equal(pages.length, 2);
+  assert.match(pages[0], /별지 참조/);
+  assert.ok(pages[1].includes(long));
+  delete cohort.layout;
+  assert.equal(printData_(d, admin, query).layout, "DOCS");
+  assert.equal(d.DailyLogs[0].answers[0], long);
 });

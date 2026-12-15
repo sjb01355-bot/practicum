@@ -39,7 +39,11 @@ function admin_(d, u, p) {
         supervisor: text_(p.supervisor),
         active: !!p.active,
       };
-      if (!p.id) return add_(d.Cohorts, values);
+      if (p.layout !== undefined) {
+        check_(["HWP1", "DOCS"].includes(p.layout));
+        values.layout = p.layout;
+      }
+      if (!p.id) return add_(d.Cohorts, { layout: "HWP1", ...values });
       const c = get_(d.Cohorts, p.id);
       check_(
         c.type === t.id &&

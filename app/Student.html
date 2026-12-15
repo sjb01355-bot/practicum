@@ -140,10 +140,16 @@
       )
     );
   }
+  function originalLayout() {
+    return by(D.cohorts, D.e.cohort).layout === "HWP1";
+  }
   function attendance() {
     return (
       punches(by(D.students, D.e.id)) +
       btn("pdf", "출근부 PDF", "Attendance") +
+      (originalLayout()
+        ? btn("sheet", "출근부 미리보기", "Attendance", "light")
+        : "") +
       (!student && !D.e.closed
         ? form(
             "absent",
@@ -250,16 +256,63 @@
       D.schedules
         .filter((x) => x.date === day && x.cohort === D.e.cohort)
         .map((x) => ({ time: x.from + "–" + x.to, plan: x.activity }));
+    const original = originalLayout(),
+      agency = kind === "AgencyReports";
+    const info = log
+      ? [
+          ["실습일", day],
+          ["학교/학과/학년", h.school],
+          ["성명", h.name],
+          ["실습생 결재", r.signed ? mark(r.signed) : "미확인"],
+          ["실습지도자 결재", mark(r.confirmed)],
+        ]
+      : [
+          ["실습생명", h.name],
+          ["기관명", h.agency],
+          ...(agency
+            ? [
+                ["기관주소", h.address],
+                ["기관 전화번호", h.phone],
+              ]
+            : [
+                ["실습기간", h.period],
+                ["실습지도자", h.supervisor],
+                ["실습지도교수", h.professor],
+              ]),
+        ];
+    const basic = grid(
+      info
+        .map(
+          ([label, value]) =>
+            "<div><small>" +
+            label +
+            "</small>" +
+            (label.endsWith("결재") ? value : esc(value)) +
+            "</div>",
+        )
+        .join(""),
+    );
     const groups = [];
     for (const f of t.fields) {
-      if (!f.level) groups.push([]);
+      if (
+        !f.level &&
+        !(
+          original &&
+          ((log && f.index > 1) || (agency && f.index > 0 && f.index < 3))
+        )
+      )
+        groups.push([]);
       groups.at(-1).push(f);
     }
     const body = groups
       .map(
         (g) =>
           "<details open><summary>" +
-          esc(g[0].label) +
+          esc(
+            original && log && g[0].index === 1
+              ? "실습생 의견 (배운 점, 의문사항, 건의 등 포함)"
+              : g[0].label,
+          ) +
           "</summary>" +
           g
             .map((f) => {
@@ -267,8 +320,14 @@
                 v = esc(r.answers[f.index]);
               if (!f.input) return f.level ? "<h3>" + label + "</h3>" : "";
               return (
-                "<label>" +
-                (f.level ? label : "") +
+                (f.level === 2
+                  ? '<label style="margin-left:1.2em">'
+                  : "<label>") +
+                (f.level ||
+                (original && log && f.index > 0) ||
+                (original && agency && f.index < 3)
+                  ? label
+                  : "") +
                 (f.label === "실습평가일"
                   ? '<input type="date" value="' + v + '"'
                   : '<textarea maxlength="20000"') +
@@ -292,20 +351,23 @@
         badge(r.status) +
           " " +
           esc(r.reason) +
-          "<p>" +
-          esc(
-            [
-              h.name,
-              h.school,
-              h.agency,
-              h.address,
-              h.phone,
-              h.period,
-              h.supervisor,
-              h.professor,
-            ].join(" · "),
-          ) +
-          '</p><b>이용인의 개인정보와 민감정보를 기재하지 마세요.</b><p id="completion"></p><small id="saved"></small>',
+          (original
+            ? "<p>" + esc(t.note) + "</p>" + basic
+            : "<p>" +
+              esc(
+                [
+                  h.name,
+                  h.school,
+                  h.agency,
+                  h.address,
+                  h.phone,
+                  h.period,
+                  h.supervisor,
+                  h.professor,
+                ].join(" · "),
+              ) +
+              "</p>") +
+          '<b>이용인의 개인정보와 민감정보를 기재하지 마세요.</b><p id="completion"></p><small id="saved"></small>',
       ) +
       '<fieldset id="editor" style="border:0;padding:0;min-width:0" ' +
       (editable ? "" : "disabled") +
@@ -327,7 +389,10 @@
           btn("submit", r.status === "REVISION_REQUESTED" ? "재제출" : "제출")
         : "") +
       (r.id
-        ? review(r) +
+        ? (original && !editable
+            ? btn("sheet", "양식 미리보기", kind, "light")
+            : "") +
+          review(r) +
           (!student || r.status === "APPROVED" ? btn("single", "문서 PDF") : "")
         : "")
     );

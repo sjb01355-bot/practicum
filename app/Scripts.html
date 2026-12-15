@@ -269,7 +269,25 @@
       await rpc("requestCode", email.value);
       return message("등록된 이메일이라면 인증번호가 발송됩니다.");
     }
-    if (a === "dismiss") return $("#preview").close();
+    if (a === "dismiss") {
+      $("#preview").close();
+      $("#preview article").replaceChildren();
+      return;
+    }
+    if (a === "sheet" || (a === "preview" && originalLayout())) {
+      const request =
+        a === "preview"
+          ? collect()
+          : { e: D.e.id, kind: id, id: id === "Attendance" ? "" : current.id };
+      const html = await rpc("previewPaper", token, request);
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "");
+      frame.title = "한글 양식 미리보기";
+      frame.style.cssText = "width:100%;height:72vh;border:0";
+      frame.srcdoc = html;
+      $("#preview article").replaceChildren(frame);
+      return $("#preview").showModal();
+    }
     if (a === "preview") {
       const p = collect(),
         t = D.templates.find((x) => x.kind === kind);

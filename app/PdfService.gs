@@ -5,7 +5,7 @@ function folder_(parent, name) {
 function mark_(s) {
   return s ? s.name + " " + s.at : "미확인";
 }
-function printData_(d, u, p) {
+function printData_(d, u, p, preview = false) {
   const e = get_(d.Enrollments, p.e),
     c = get_(d.Cohorts, e.cohort),
     student = u.role === "STUDENT";
@@ -23,7 +23,7 @@ function printData_(d, u, p) {
       att.length &&
       att.every((x) => x.status === "APPROVED") &&
       !d.AttendanceRequests.some((x) => x.e === e.id && x.status === "PENDING");
-    check_(!student || ok, "출근부 확인이 필요합니다.");
+    check_(preview || !student || ok, "출근부 확인이 필요합니다.");
     sections.push({
       template: ts.find((t) => t.kind === "Attendance"),
       ok: !!ok,
@@ -66,7 +66,7 @@ function printData_(d, u, p) {
       .sort((a, b) => a.date.localeCompare(b.date));
     for (const r of list) {
       const ok = r.status === "APPROVED";
-      check_(!student || ok, "최종 확인된 문서만 받을 수 있습니다.");
+      check_(preview || !student || ok, "최종 확인된 문서만 받을 수 있습니다.");
       const t = ts.find((x) => x.id === r.template),
         h = r.header || header_(d, e),
         log = kind === "DailyLogs",
@@ -139,6 +139,7 @@ function printData_(d, u, p) {
   const title = all ? "최종실습기록철" : sections[0].template.title;
   return {
     sections,
+    layout: c.layout || "DOCS",
     title,
     all,
     incomplete,
@@ -161,6 +162,11 @@ function printData_(d, u, p) {
   };
 }
 function render_(data) {
+  if (data.layout === "HWP1") {
+    return HtmlService.createHtmlOutput(paperHtml_(data))
+      .getAs(MimeType.PDF)
+      .setName(data.file);
+  }
   const doc = DocumentApp.create(data.file),
     temp = DriveApp.getFileById(doc.getId());
   try {
@@ -213,7 +219,10 @@ function pdf(token, p) {
     const u = auth_(d, token),
       current = printData_(d, u, p);
     check_(
-      JSON.stringify(current.sections) === JSON.stringify(data.sections),
+      current.layout === data.layout &&
+        JSON.stringify(current.incomplete) ===
+          JSON.stringify(data.incomplete) &&
+        JSON.stringify(current.sections) === JSON.stringify(data.sections),
       "원본 변경으로 다시 출력하세요.",
     );
     const file = data.path.reduce(folder_, root_()).createFile(blob);
@@ -221,6 +230,7 @@ function pdf(token, p) {
       e: p.e,
       kind: p.kind,
       file: file.getId(),
+      layout: data.layout,
       name: data.file,
       versions: data.sections.flatMap((s) => s.versions),
       by: stamp_(u, now_()),

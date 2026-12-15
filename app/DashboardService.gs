@@ -52,7 +52,9 @@ function dashboard_(d, u, selected) {
     e,
     header: header_(d, e),
     profile: get_(d.Students, e.student),
-    templates: templates_(d, c).map(({ file, ...t }) => t),
+    templates: templates_(d, c).map(({ file, ...t }) =>
+      c.layout === "HWP1" ? hwpTemplate_(t) : t,
+    ),
     attendance: d.Attendance.filter(own),
     requests: d.AttendanceRequests.filter(own),
     forms: documents,

@@ -21,6 +21,15 @@
             c.target ? c.target / 60 : 160,
             "number",
           ) +
+          select(
+            "layout",
+            "출력 양식",
+            [
+              { id: "HWP1", name: "한글 원본 양식 (5종)" },
+              { id: "DOCS", name: "기존 Google Docs 양식" },
+            ],
+            c.layout || (c.id ? "DOCS" : "HWP1"),
+          ) +
           input("active", "운영 중", c.active ?? true, "checkbox"),
         c.id,
         c.rev,
