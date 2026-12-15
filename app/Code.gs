@@ -14,14 +14,35 @@ function load(token, selected) {
   });
 }
 function change(token, p) {
-  return tx_((d) => {
-    const u = auth_(d, token),
-      r = dispatch_(d, u, p, now_());
-    audit_(d, u, p, r);
-    return { id: r.id, rev: r.rev || 0, status: r.status || "" };
-  });
+  let oldId, created;
+  const storePhoto = (previous, blob) => {
+    oldId = previous;
+    if (!blob) return "";
+    created = folder_(DriveApp.getFolderById(prop_("ROOT")), "실습일지 사진")
+      .createFile(blob)
+      .getId();
+    return created;
+  };
+  try {
+    const result = tx_((d) => {
+      const u = auth_(d, token),
+        r = dispatch_(d, u, p, now_(), storePhoto);
+      audit_(d, u, p, r);
+      return {
+        ...(r.kind === "DailyLogs" ? { photoId: r.photoId || "" } : {}),
+        id: r.id,
+        rev: r.rev || 0,
+        status: r.status || "",
+      };
+    });
+    trashPhoto_(oldId);
+    return result;
+  } catch (err) {
+    trashPhoto_(created);
+    throw err;
+  }
 }
-function dispatch_(d, u, p, at) {
+function dispatch_(d, u, p, at, storePhoto) {
   if (!p.e) return admin_(d, u, p);
   const e = get_(d.Enrollments, p.e);
   check_(allowed_(d, u, e));
@@ -72,5 +93,5 @@ function dispatch_(d, u, p, at) {
     ].includes(p.action)
   )
     return attendance_(d, u, e, c, p, at);
-  return form_(d, u, e, c, p, at);
+  return form_(d, u, e, c, p, at, storePhoto);
 }

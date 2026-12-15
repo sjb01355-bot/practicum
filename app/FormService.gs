@@ -11,7 +11,7 @@ function templates_(d, c) {
     ),
   }));
 }
-function form_(d, u, e, c, p, at) {
+function form_(d, u, e, c, p, at, storePhoto) {
   check_(kinds_().includes(p.kind));
   const t = templates_(d, c).find((x) => x.kind === p.kind);
   const date = p.kind === "DailyLogs" ? date_(p.date) : "";
@@ -52,6 +52,10 @@ function form_(d, u, e, c, p, at) {
   const revision = status === "REVISION_REQUESTED";
   r.status = revision ? status : "DRAFT";
   if (date) saveRows_(d, r, p);
+  if (date && p.photo !== undefined) {
+    const blob = p.photo === "" ? null : photoBlob_(p.photo);
+    r.photoId = storePhoto ? storePhoto(r.photoId, blob) : p.photo;
+  }
   if (p.action === "submit") {
     r.status = revision ? "RESUBMITTED" : "SUBMITTED";
     r.signed = stamp_(u, at);

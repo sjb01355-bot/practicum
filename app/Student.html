@@ -308,6 +308,25 @@
         : btn(action + "Docs", label + " · 기존 Docs", id, "light"))
     );
   }
+  function journalImage(editable, r) {
+    if (!editable && !r.photoId) return "";
+    return section(
+      "실습 활동 사진 · 선택",
+      (editable
+        ? `<p>이용인의 얼굴, 이름표, 개인정보가 보이는 사진은 첨부하지 마세요.</p>
+      <label>사진 한 장 선택 또는 교체 (JPG·PNG, 최대 15MB)
+      <input id="photoFile" type="file" accept="image/jpeg,image/png"></label>`
+        : "") +
+        '<p id="photoStatus" role="status"></p><img hidden id="journalImage" alt="실습 활동 사진" style="max-width:100%;max-height:420px">' +
+        (editable
+          ? '<div id="removePhoto" ' +
+            (r.photoId ? "" : "hidden") +
+            ">" +
+            btn("removePhoto", "사진 삭제", "", "light") +
+            "</div>"
+          : ""),
+    );
+  }
   function record() {
     const log = kind === "DailyLogs",
       t = D.templates.find((x) => x.kind === kind);
@@ -459,6 +478,7 @@
           )
         : "") +
       body +
+      (log ? journalImage(editable, r) : "") +
       "</fieldset>" +
       (editable
         ? btn("draft", "임시저장") +

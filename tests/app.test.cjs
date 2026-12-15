@@ -10,6 +10,9 @@ const context = vm.createContext({
   Utilities: {
     getUuid: require("node:crypto").randomUUID,
     formatDate: () => at,
+    base64Decode: (s) => Int8Array.from(Buffer.from(s, "base64")),
+    base64Encode: (bytes) => Buffer.from(bytes).toString("base64"),
+    newBlob: (bytes) => Buffer.from(bytes),
   },
   DriveApp: { getFileById: () => ({ moveTo() {} }), getFolderById: () => ({}) },
   DocumentApp: {
@@ -255,7 +258,10 @@ if (process.env.DOM_TEST)
           "';kind=Object.keys(titles).find(k=>titles[k]===page)||kind;render()",
       );
       assert.equal(w.document.querySelector("h1#heading").textContent, page);
-      assert.equal(w.document.querySelectorAll("img").length, 0);
+      assert.equal(
+        w.document.querySelectorAll("img:not(#journalImage)").length,
+        0,
+      );
     }
     for (const u of [admin, staff]) {
       w.mock = dashboard_(d, u);
@@ -283,7 +289,14 @@ if (process.env.BROWSER_TEST)
     page.on("dialog", (dialog) => dialog.accept("검토 의견"));
     let actor = a,
       failDraft = false;
+    let photo;
+    const storePhoto = (_, blob) => {
+      photo = blob;
+      return blob ? "photo-file" : "";
+    };
     await page.exposeFunction("mockRpc", (name, token, p) => {
+      if (name === "journalPhoto")
+        return "data:image/jpeg;base64," + photo.toString("base64");
       if (name === "studentLogin") return "token";
       if (name === "load") return dashboard_(d, actor, p);
       if (name === "previewPaper") {
@@ -307,8 +320,8 @@ if (process.env.BROWSER_TEST)
       }
       if (name === "change") {
         if (failDraft && p.action === "draft") throw new Error("저장 실패");
-        const r = dispatch_(d, actor, p, at);
-        return { id: r.id, rev: r.rev, status: r.status };
+        const r = dispatch_(d, actor, p, at, storePhoto);
+        return { id: r.id, rev: r.rev, status: r.status, photoId: r.photoId };
       }
       return null;
     });
@@ -389,9 +402,18 @@ if (process.env.BROWSER_TEST)
       "18",
       "00",
     ]);
+    const file = {
+      name: "activity.png",
+      mimeType: "image/png",
+      buffer: await page.screenshot(),
+    };
+    await page.setInputFiles("#photoFile", file);
+    await page.waitForSelector("#journalImage:visible");
     await click("[data-a=preview]");
     const preview = page.frameLocator("#preview iframe");
     await preview.locator(".journal").waitFor();
+    await preview.locator("img").waitFor();
+    assert.equal(photo, undefined);
     assert.equal(await preview.locator(".slot").count(), 7);
     assert.match(await preview.locator(".journal").innerText(), /09:07–12:00/);
     assert.match(
@@ -399,6 +421,13 @@ if (process.env.BROWSER_TEST)
       /오늘의 세부 내용/,
     );
     await click("[data-a=dismiss]");
+    await click("[data-a=draft]");
+    assert.ok(photo.length > 100);
+    await click("[data-a=reload]");
+    await page.waitForSelector("#journalImage:visible");
+    await click("[data-a=removePhoto]");
+    await click("[data-a=draft]");
+    assert.equal(photo, null);
     await click("[data-a=submit]");
     assert.equal(d.DailyLogs.find((r) => r.date === date).status, "SUBMITTED");
     actor = staff;
@@ -409,7 +438,9 @@ if (process.env.BROWSER_TEST)
     await click("[data-a=reload]");
     await click("[data-id=현황]");
     await click("[data-a=supervise]");
-    await page.waitForFunction(() => document.activeElement.id === "supervision");
+    await page.waitForFunction(
+      () => document.activeElement.id === "supervision",
+    );
     const note = "관찰이 구체적입니다.\n다음에는 목표도 기록해 주세요.";
     await page.fill("#supervision", note);
     await click("[data-a=approve]");
@@ -986,4 +1017,47 @@ test("journal range validation allows partial drafts but rejects missing, invali
       /일과표/,
     );
   }
+});
+test("journal photo files stay scoped to the journal and survive text-only edits", () => {
+  const { api, d, a, e, b, staff, log } = authFixture();
+  let actor = a,
+    stored,
+    trashed = false;
+  api.auth_ = () => actor;
+  api.DriveApp = {
+    getFolderById: () => ({}),
+    getFileById: (id) => {
+      assert.equal(id, "server-id");
+      return {
+        getBlob: () => ({ getBytes: () => stored }),
+        setTrashed: () => {
+          trashed = true;
+        },
+      };
+    },
+  };
+  api.folder_ = () => ({
+    createFile: (blob) => {
+      stored = blob;
+      return { getId: () => "server-id" };
+    },
+  });
+  const bytes = Buffer.from([255, 216, 255, ...Array(110).fill(1), 255, 217]);
+  const photo = "data:image/jpeg;base64," + bytes.toString("base64");
+  const p = { ...log, action: "draft", date, e: e.id };
+  const r = api.change("", { ...p, photo });
+  assert.equal(r.photoId, "server-id");
+  assert.equal(api.journalPhoto("", r.id), photo);
+  actor = d.Users.find((x) => x.id === b.user);
+  assert.throws(() => api.journalPhoto("", r.id));
+  actor = staff;
+  assert.equal(api.journalPhoto("", r.id), photo);
+  actor = a;
+  const next = api.change("", { ...p, rev: r.rev });
+  assert.equal(next.photoId, r.photoId);
+  assert.equal(trashed, false);
+  api.change("", { ...p, rev: next.rev, photo: "" });
+  assert.equal(trashed, true);
+  assert.throws(() => api.journalPhoto("", r.id));
+  assert.throws(() => api.photoBlob_("arbitrary-file-id"));
 });

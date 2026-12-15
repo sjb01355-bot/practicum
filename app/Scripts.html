@@ -139,6 +139,60 @@
         });
     }
     completion();
+    const image = $("#journalImage");
+    if (image && current.photoId) {
+      const status = $("#photoStatus");
+      status.textContent = "사진을 불러오는 중…";
+      rpc("journalPhoto", token, current.id)
+        .then((url) => {
+          if (!image.isConnected || image.dataset.touched) return;
+          image.src = url;
+          image.hidden = false;
+          status.textContent = "";
+        })
+        .catch(() => {
+          if (!image.dataset.touched)
+            status.textContent = "사진을 불러오지 못했습니다.";
+        });
+    }
+  }
+  function setPhoto(url) {
+    const image = $("#journalImage");
+    image.dataset.touched = image.dataset.changed = "1";
+    image.hidden = !url;
+    if (url) image.src = url;
+    else image.removeAttribute("src");
+    $("#removePhoto").hidden = !url;
+    $("#photoStatus").textContent = "";
+    edited();
+  }
+  async function choosePhoto(file) {
+    if (
+      !["image/jpeg", "image/png"].includes(file.type) ||
+      file.size > 15 * 1024 * 1024
+    )
+      throw Error("15MB 이하의 JPG 또는 PNG 사진을 선택하세요.");
+    const bitmap = await createImageBitmap(file).catch(() => {
+      throw Error("사진을 읽을 수 없습니다.");
+    });
+    try {
+      const canvas = document.createElement("canvas"),
+        scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.82, 0.65, 0.45, 0.3]) {
+        const url = canvas.toDataURL("image/jpeg", quality);
+        if (url.length <= 700000 && url.startsWith("data:image/jpeg;base64,"))
+          return setPhoto(url);
+      }
+      throw Error("사진 크기를 줄인 뒤 다시 선택하세요.");
+    } finally {
+      bitmap.close();
+    }
   }
   async function refresh(id = D?.e?.id, supervise = false) {
     D = await rpc("load", token, id || "");
@@ -176,7 +230,10 @@
       time: planTime(r),
       plan: r.querySelector("input").value,
     }));
-    return { e: D.e.id, kind, date: day, answers, rows, rev: current.rev };
+    const p = { e: D.e.id, kind, date: day, answers, rows, rev: current.rev };
+    const image = $("#journalImage");
+    if (image?.dataset.changed) p.photo = image.getAttribute("src") || "";
+    return p;
   }
   function completion() {
     if (!$("#completion")) return;
@@ -211,6 +268,12 @@
     const seq = editSequence,
       p = collect(),
       result = await rpc("change", token, { ...p, action });
+    if (p.photo !== undefined) {
+      const img = $("#journalImage");
+      if ((img.getAttribute("src") || "") === p.photo)
+        delete img.dataset.changed;
+      delete p.photo;
+    }
     Object.assign(current, result, p, { rev: result.rev });
     if (!by(D.forms, result.id)) {
       current.comments = [];
@@ -395,6 +458,7 @@
       $("#preview article").replaceChildren(frame);
       return $("#preview").showModal();
     }
+    if (a === "removePhoto") return setPhoto("");
     if (a === "add" || a === "remove") {
       if (a === "add") $("#rows").insertAdjacentHTML("beforeend", planRow({}));
       else b.parentNode.remove();
@@ -611,10 +675,17 @@
   document.addEventListener("input", (event) => {
     if (event.target.id === "supervision")
       $("#noteCount").textContent = event.target.value.length + " / 5,000자";
-    if (event.target.closest("#editor")) edited();
+    if (event.target.id !== "photoFile" && event.target.closest("#editor"))
+      edited();
   });
   document.addEventListener("change", (event) => {
     const x = event.target;
+    if (x.id === "photoFile") {
+      const file = x.files[0];
+      x.value = "";
+      if (file) run(() => choosePhoto(file));
+      return;
+    }
     if (x.matches("#rows select")) {
       const box = x.closest(".time-range"),
         pair = x.closest(".clock-pair");

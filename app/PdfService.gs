@@ -115,6 +115,7 @@ function printData_(d, u, p, preview = false) {
           ["실습지도자 확인", mark_(r.confirmed)],
         );
       sections.push({
+        photoId: log ? r.photoId || "" : "",
         template: t,
         ok,
         table,
@@ -201,6 +202,19 @@ function render_(data) {
           DocumentApp.ParagraphHeading.HEADING3,
         );
         if (value) b.appendParagraph(value);
+      }
+      if (s.photoId) {
+        b.appendPageBreak();
+        b.appendParagraph(
+          "실습 활동 사진 · " + s.table[2][1] + " · " + s.table[4][1],
+        );
+        const image = b.appendImage(DriveApp.getFileById(s.photoId).getBlob());
+        const w = image.getWidth(),
+          h = image.getHeight(),
+          scale = Math.min(1, 440 / w, 560 / h);
+        image
+          .setWidth(Math.max(1, Math.round(w * scale)))
+          .setHeight(Math.max(1, Math.round(h * scale)));
       }
     });
     doc.saveAndClose();
