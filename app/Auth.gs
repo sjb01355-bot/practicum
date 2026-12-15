@@ -92,7 +92,8 @@ function issuePin(token, id, rev) {
     check_(
       actor.role === "ADMIN" &&
         u.email !== prop_("OWNER_EMAIL") &&
-        (u.role === "STAFF" || actor.email === prop_("OWNER_EMAIL")),
+        u.role === "ADMIN" &&
+        actor.email === prop_("OWNER_EMAIL"),
     );
     return issuePin_(d, actor, u, rev);
   });
@@ -115,47 +116,68 @@ function activatePin(code, loginId, pin) {
         invite.expires > Date.now(),
       "등록 코드가 만료되었거나 올바르지 않습니다.",
     );
-    const key = text_(loginId, 32).toLowerCase();
-    check_(
-      /^[a-z0-9][a-z0-9._-]{2,31}$/.test(key) &&
-        !d.Users.some((x) => x.id !== id && x.loginId === key),
-      "중복되거나 사용할 수 없는 ID입니다.",
-    );
-    check_(
-      typeof pin === "string" &&
-        /^\d{6,12}$/.test(pin) &&
-        !/^(\d)\1+$/.test(pin) &&
-        !"01234567890123456789".includes(pin) &&
-        !"98765432109876543210".includes(pin),
-      "반복·연속 숫자를 피해 6~12자리 PIN을 정하세요.",
-    );
-    const bcrypt = bcrypt_();
-    const bytes = id_()
-      .replace(/-/g, "")
-      .match(/../g)
-      .map((x) => parseInt(x, 16));
-    const hash = bcrypt.hashSync(
-      pin,
-      "$2b$10$" + bcrypt.encodeBase64(bytes, 16),
-    );
-    const version = id_();
-    props_().setProperty(
-      "pin:" + id,
-      JSON.stringify({ version, hash, failures: 0, until: 0 }),
-    );
-    props_().deleteProperty("invite:" + id);
+    const key = setEmployeePin_(d, u, loginId, pin, false);
     if (u.email === prop_("OWNER_EMAIL"))
       props_().deleteProperty("OWNER_ACTIVATION");
-    update_(
-      u,
-      { rev: u.rev },
-      { loginId: key, pinVersion: version, activation: null },
-    );
     audit_(d, u, { action: "PIN_ACTIVATED" }, u);
     return key;
   });
 }
-function pinLogin(loginId, pin) {
+function setEmployeePin_(d, u, loginId, pin, temporary) {
+  const id = u.id;
+  const key = text_(loginId, 32).toLowerCase();
+  check_(
+    /^[a-z0-9][a-z0-9._-]{2,31}$/.test(key) &&
+      !d.Users.some((x) => x.id !== id && x.loginId === key),
+    "중복되거나 사용할 수 없는 ID입니다.",
+  );
+  const hash = pinHash_(pin);
+  const version = id_();
+  props_().setProperty(
+    "pin:" + id,
+    JSON.stringify({ version, hash, temporary, failures: 0, until: 0 }),
+  );
+  props_().deleteProperty("invite:" + id);
+  update_(
+    u,
+    { rev: u.rev },
+    { loginId: key, pinVersion: version, activation: null },
+  );
+  return key;
+}
+function pinHash_(pin) {
+  check_(
+    typeof pin === "string" &&
+      /^\d{6,12}$/.test(pin) &&
+      !/^(\d)\1+$/.test(pin) &&
+      !"01234567890123456789".includes(pin) &&
+      !"98765432109876543210".includes(pin),
+    "반복·연속 숫자를 피해 6~12자리 PIN을 정하세요.",
+  );
+  const bcrypt = bcrypt_();
+  const bytes = id_()
+    .replace(/-/g, "")
+    .match(/../g)
+    .map((x) => parseInt(x, 16));
+  return bcrypt.hashSync(pin, "$2b$10$" + bcrypt.encodeBase64(bytes, 16));
+}
+function setStaffPin(token, p) {
+  return tx_((d) => {
+    const actor = auth_(d, token);
+    check_(actor.role === "ADMIN");
+    const u = p.id
+      ? get_(d.Users, p.id)
+      : register_(d, { role: "STAFF", name: p.name, email: p.email });
+    check_(
+      u.role === "STAFF" && u.active && (!p.id || u.rev === p.rev),
+      "직원 정보를 확인하고 다시 시도하세요.",
+    );
+    const key = setEmployeePin_(d, u, p.loginId, p.pin, true);
+    audit_(d, actor, { action: p.id ? "STAFF_PIN_RESET" : "STAFF_CREATED" }, u);
+    return key;
+  });
+}
+function pinLogin(loginId, pin, newPin) {
   const msg =
     "ID 또는 PIN을 확인하세요. 5회 실패 시 15분간 로그인이 제한됩니다.";
   check_(typeof pin === "string" && /^\d{6,12}$/.test(pin), msg);
@@ -179,6 +201,13 @@ function pinLogin(loginId, pin) {
     }
     props_().setProperty(property, JSON.stringify(record));
     check_(ok, msg);
+    if (record.temporary) {
+      if (!newPin) return { mustChange: true };
+      check_(newPin !== pin, "임시 PIN과 다른 PIN을 정하세요.");
+      record.hash = pinHash_(newPin);
+      record.temporary = false;
+      props_().setProperty(property, JSON.stringify(record));
+    } else check_(!newPin, "다시 로그인하세요.");
     return session_(u);
   });
 }

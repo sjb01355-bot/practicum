@@ -136,6 +136,22 @@
       c.rev,
     );
   }
+  function staffPinForm(u = {}) {
+    return form(
+      "staffPin",
+      u.id ? u.name + " · 직원 ID 및 임시 PIN 설정" : "슈퍼바이저(직원) 등록",
+      (u.id
+        ? ""
+        : input("name", "성명") +
+          input("email", "이메일 (선택)", "", "email")) +
+        `<label>직원 ID (영문·숫자로 시작, 3~32자)<input name="loginId" autocomplete="off" required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,31}" value="${esc(u.loginId)}"></label>
+      <label>임시 PIN (숫자 6~12자리)<input required type="password" name="pin" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,12}"></label>
+      <label>임시 PIN 확인<input required type="password" name="repeat" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,12}"></label>
+      <small>반복·연속 숫자를 피하세요. 직원이 첫 로그인 때 개인 PIN을 설정합니다.</small>`,
+      u.id,
+      u.rev,
+    );
+  }
   function adminPage() {
     const s = D.settings,
       cs = D.cohorts,
@@ -173,6 +189,7 @@
       );
     return (
       studentAdmin() +
+      staffPinForm() +
       section(
         "팀 및 슈퍼바이저 관리",
         cs.map(teamAdmin).join("") || "기수를 먼저 등록하세요.",
@@ -185,10 +202,9 @@
         "계정 및 실습생 등록",
         select("role", "역할", [
           { id: "STUDENT", name: "실습생" },
-          { id: "STAFF", name: "직원" },
           { id: "ADMIN", name: "관리자" },
         ]) +
-          input("email", "이메일 (실습생 필수, 직원 선택)", "", "email") +
+          input("email", "이메일 (실습생 필수, 관리자 선택)", "", "email") +
           input("name", "성명") +
           co() +
           fields({
@@ -228,7 +244,9 @@
                       )
                     : "")
                 : "") +
-              (u.canIssuePin ? btn("issuePin", "등록 코드 발급", u.id) : "") +
+              (u.canIssuePin && u.role === "ADMIN"
+                ? btn("issuePin", "등록 코드 발급", u.id)
+                : "") +
               btn("toggle", u.active ? "비활성화" : "활성화", u.id, "light") +
               (u.role === "STAFF"
                 ? cs
@@ -248,7 +266,8 @@
                     )
                     .join("")
                 : "") +
-              "</p>",
+              "</p>" +
+              (u.role === "STAFF" && u.active ? staffPinForm(u) : ""),
           )
           .join(""),
       ) +

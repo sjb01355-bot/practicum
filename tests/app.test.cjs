@@ -676,7 +676,9 @@ test("owner activation, one-time setup, bcrypt, PIN lockout and session revocati
   const token = api.pinLogin("OWNER", pin);
   assert.equal(api.auth_(d, token).id, admin.id);
   assert.throws(() => api.issuePin(token, a.id, a.rev));
-  const invite = api.issuePin(token, staff.id, staff.rev);
+  assert.throws(() => api.issuePin(token, staff.id, staff.rev));
+  // Simulate a still-valid invitation issued before migration.
+  const invite = api.issuePin_(d, admin, staff, staff.rev);
   assert.throws(() => api.activatePin(invite, "owner", pin));
   api.activatePin(invite, "worker", pin);
   const staffToken = api.pinLogin("worker", pin);
@@ -691,9 +693,14 @@ test("owner activation, one-time setup, bcrypt, PIN lockout and session revocati
     assert.throws(() => api.pinLogin("worker", "654987"));
   assert.throws(() => api.pinLogin("worker", pin));
   assert.ok(JSON.parse(props.get(key)).until > Date.now());
-  const next = api.issuePin(token, staff.id, staff.rev);
+  api.setStaffPin(token, {
+    id: staff.id,
+    rev: staff.rev,
+    loginId: "worker",
+    pin: "258041",
+  });
   assert.throws(() => api.auth_(d, staffToken));
-  api.activatePin(next, "worker", "841295");
+  api.pinLogin("worker", "258041", "841295");
   assert.throws(() => api.pinLogin("worker", pin));
   const fresh = api.pinLogin("worker", "841295");
   staff.active = false;
@@ -726,18 +733,36 @@ if (process.env.BROWSER_TEST)
     await page.click("#pinSetup button");
     await page.waitForSelector("#pinSetup", { state: "hidden" });
     await page.fill("#pinSign [name=pin]", "037492");
-    await page.click("#pinSign button");
+    await page.click("#pinSubmit");
     await page.waitForSelector("#shell");
     assert.match(await page.textContent("#who"), /관리자/);
     await page.click("[data-id=관리]");
-    await page.once("dialog", (d) => d.accept());
-    await page.locator("[data-a=issuePin]").first().click();
-    await page.waitForSelector("#inviteBox[open]");
-    assert.ok((await page.inputValue("#inviteBox textarea")).length > 100);
-    await page.click("[data-a=hideInvite]");
+    const form = page.locator('form[data-action="staffPin"][data-id=""]');
+    await page.getByText("슈퍼바이저(직원) 등록", { exact: true }).click();
+    await form.locator("[name=name]").fill("팀장");
+    await form.locator("[name=loginId]").fill("team01");
+    for (const key of ["pin", "repeat"])
+      await form.locator("[name=" + key + "]").fill("279481");
+    await form.locator("button").click();
     await page.waitForFunction(
-      () => !document.querySelector("#inviteBox textarea").value,
+      () =>
+        !busy &&
+        document.querySelector("#notice").textContent.includes("team01"),
     );
+    await page.click("[data-a=logout]");
+    await page.click("[data-a=staffLogin]");
+    await page.fill("#pinSign [name=loginId]", "team01");
+    await page.fill("#pinSign [name=pin]", "279481");
+    await page.click("#pinSubmit");
+    await page.waitForSelector("#personalPin");
+    assert.equal(await page.isVisible("#shell"), false);
+    await page.fill("#personalPin [name=newPin]", "481925");
+    await page.fill("#personalPin [name=repeat]", "481925");
+    await page.click("#pinSubmit");
+    await page.waitForSelector("#shell");
+    assert.match(await page.textContent("#who"), /팀장/);
+    assert.throws(() => api.pinLogin("team01", "279481"));
+    assert.equal(typeof api.pinLogin("team01", "481925"), "string");
   });
 
 test("employee emails are optional, student emails required", () => {
@@ -1175,4 +1200,23 @@ test("team assignments replace cohort access, including existing users and docum
   assert.throws(() =>
     run(admin, { action: "scope", user: staff.id, cohort: cohort.id }),
   );
+});
+
+test("staff PIN resets require admin and revoke existing access without an invitation", () => {
+  const { api, d, admin, staff, props } = authFixture();
+  const token = api.session_(admin),
+    old = api.session_(staff);
+  const p = { id: staff.id, rev: staff.rev, loginId: "worker", pin: "182495" };
+  assert.throws(() => api.setStaffPin(old, p));
+  assert.throws(() =>
+    api.setStaffPin(token, { ...p, id: admin.id, rev: admin.rev }),
+  );
+  assert.throws(() => api.setStaffPin(token, { ...p, pin: "111111" }));
+  api.setStaffPin(token, p);
+  assert.throws(() => api.auth_(d, old));
+  assert.ok(!props.has("invite:" + staff.id));
+  assert.equal(api.pinLogin("worker", p.pin).mustChange, true);
+  assert.throws(() => api.pinLogin("worker", p.pin, p.pin));
+  assert.throws(() => api.setStaffPin(token, p));
+  assert.ok(!JSON.stringify(d).includes(p.pin));
 });

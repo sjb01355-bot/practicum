@@ -356,6 +356,14 @@
   function pendingNote() {
     return $("#supervision")?.value.trim();
   }
+  function personalPinMode(active) {
+    const f = $("#pinSign");
+    $("#personalPin").hidden = $("#personalPin").disabled = !active;
+    f.elements.loginId.readOnly = f.elements.pin.readOnly = active;
+    $("#pinSubmit").textContent = active
+      ? "개인 PIN 저장 후 로그인"
+      : "PIN 로그인";
+  }
   async function click(b) {
     const { a, id } = b.dataset;
     if (
@@ -394,6 +402,7 @@
         button.setAttribute("aria-pressed", String(selected));
       }
       $("#sign").reset();
+      personalPinMode(false);
       $("#pinSign").reset();
       $("#pinSetup").reset();
       return;
@@ -633,11 +642,35 @@
         return message("등록했습니다. 새 PIN으로 로그인하세요.");
       }
       if (f.id === "pinSign") {
-        f.elements.pin.value = "";
-        token = await rpc("pinLogin", p.loginId, p.pin);
+        if (p.newPin !== p.repeat) throw Error("새 PIN이 일치하지 않습니다.");
+        const result = await rpc("pinLogin", p.loginId, p.pin, p.newPin || "");
+        if (result.mustChange) {
+          personalPinMode(true);
+          return message("개인 PIN을 설정해 주세요.");
+        }
+        token = result;
+        personalPinMode(false);
         f.reset();
         $("#pinSetup").reset();
         return refresh("");
+      }
+      if (f.dataset.action === "staffPin") {
+        if (p.pin !== p.repeat) throw Error("임시 PIN이 일치하지 않습니다.");
+        if (
+          f.dataset.id &&
+          !confirm("기존 PIN과 로그인 세션을 무효화하고 임시 PIN을 설정할까요?")
+        )
+          return;
+        const key = await rpc("setStaffPin", token, {
+          ...p,
+          id: f.dataset.id,
+          rev: +f.dataset.rev,
+        });
+        f.reset();
+        await refresh();
+        return message(
+          key + " · 저장했습니다. 직원 본인에게 ID와 임시 PIN을 전달하세요.",
+        );
       }
       if (f.id === "studentJoin") {
         if (p.password !== p.repeat)

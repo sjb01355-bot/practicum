@@ -136,10 +136,36 @@
           maxlength="12"
           autocomplete="current-password"
       /></label>
-      <button>PIN 로그인</button>
+      <fieldset id="personalPin" hidden disabled>
+        <legend>첫 로그인 · 개인 PIN 설정</legend>
+        <p>
+          임시 PIN과 다른 숫자 6~12자리를 입력하세요. 반복·연속 숫자는 사용할 수
+          없습니다.
+        </p>
+        <label
+          >새 PIN<input
+            name="newPin"
+            required
+            type="password"
+            inputmode="numeric"
+            autocomplete="new-password"
+            pattern="[0-9]{6,12}"
+        /></label>
+        <label
+          >새 PIN 확인<input
+            name="repeat"
+            required
+            type="password"
+            inputmode="numeric"
+            autocomplete="new-password"
+            pattern="[0-9]{6,12}"
+        /></label>
+        <button type="button" data-a="staffLogin" class="light">취소</button>
+      </fieldset>
+      <button id="pinSubmit">PIN 로그인</button>
     </form>
     <details id="enrol">
-      <summary>최초 등록 · PIN 재설정</summary>
+      <summary>관리자 최초 등록 · 기존 등록 코드 사용</summary>
       <form id="pinSetup">
         <label
           >등록 코드<input
