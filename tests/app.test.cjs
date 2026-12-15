@@ -477,6 +477,16 @@ if (process.env.BROWSER_TEST)
     await click("[data-a=reload]");
     await click("[data-id=관리]");
     await checkWidth();
+    await click("details:has(> form[data-action=teams]) > summary");
+    const teams = page.locator("form[data-action=teams]").first();
+    assert.equal(await teams.locator("select[name^=leader]").count(), 6);
+    await teams.locator("[name=leader0]").selectOption(staff.id);
+    await teams
+      .locator("[name=member_" + e.id + "]")
+      .selectOption("기획지원팀");
+    await click("form[data-action=teams] button");
+    assert.equal(e.team, "기획지원팀");
+    await checkWidth();
     await page.setViewportSize({ width: 1280, height: 900 });
     await click("[data-id=현황]");
     await checkWidth();
@@ -1109,4 +1119,60 @@ test("adding a second photo to an existing journal preserves the first and allow
   assert.deepEqual(removed, [first.photoId]);
   assert.equal(api.journalPhoto("", only.id, 2), photo(2));
   assert.throws(() => api.journalPhoto("", only.id));
+});
+test("team assignments replace cohort access, including existing users and document permissions", () => {
+  const { d, a, b, e, staff, staff2, admin, run, cohort, send, log } =
+    fixture();
+  const names = context.teamNames_();
+  const p = {
+    action: "teams",
+    id: cohort.id,
+    rev: cohort.rev,
+    leader0: staff.id,
+    leader1: staff2.id,
+    leader2: "",
+    leader3: "",
+    leader4: "",
+    leader5: "",
+    ["member_" + e.id]: names[0],
+    ["version_" + e.id]: e.rev,
+    ["member_" + b.id]: names[1],
+    ["version_" + b.id]: b.rev,
+  };
+  assert.throws(() => run(staff, p));
+  assert.throws(() => run(admin, { ...p, leader0: a.id }));
+  assert.throws(() => run(admin, { ...p, ["member_" + e.id]: "unknown" }));
+  run(admin, p);
+  assert.throws(() => run(admin, p));
+  assert.equal(dashboard_(d, admin).students.length, 2);
+  assert.equal(dashboard_(d, staff).students.length, 1);
+  assert.equal(dashboard_(d, staff).e.id, e.id);
+  assert.equal(dashboard_(d, staff2).e.id, b.id);
+  assert.equal(dashboard_(d, a).header.supervisor, staff.name);
+  assert.throws(() => dashboard_(d, staff, b.id));
+  assert.throws(() => printData_(d, staff, { e: b.id, kind: "Attendance" }));
+  assert.throws(() => send(staff2, "absent", { reason: "test" }));
+  const row = send(a, "submit", log);
+  assert.throws(() =>
+    send(staff2, "comment", { ...log, rev: row.rev, reason: "test" }),
+  );
+  run(admin, {
+    ...p,
+    rev: cohort.rev,
+    leader0: staff2.id,
+    ["version_" + e.id]: e.rev,
+    ["version_" + b.id]: b.rev,
+    ["member_" + b.id]: "",
+  });
+  assert.equal(dashboard_(d, staff).students.length, 0);
+  assert.equal(dashboard_(d, staff2).students.length, 1);
+  assert.equal(dashboard_(d, staff2).e.id, e.id);
+  assert.equal(dashboard_(d, a).header.supervisor, staff2.name);
+  assert.equal(row.header.supervisor, staff.name);
+  assert.throws(() =>
+    send(staff, "comment", { ...log, rev: row.rev, reason: "test" }),
+  );
+  assert.throws(() =>
+    run(admin, { action: "scope", user: staff.id, cohort: cohort.id }),
+  );
 });

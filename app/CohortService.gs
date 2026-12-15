@@ -78,9 +78,11 @@ function admin_(d, u, p) {
       check_(user.id !== u.id && user.email !== prop_("OWNER_EMAIL"));
       return update_(user, p, { active: !user.active });
     }
+    case "teams":
+      return saveTeams_(d, p);
     case "scope": {
       check_(get_(d.Users, p.user).role === "STAFF");
-      get_(d.Cohorts, p.cohort);
+      check_(!get_(d.Cohorts, p.cohort).teams, "팀별 슈퍼바이저를 설정하세요.");
       const r = d.UserScopes.find(
         (x) => x.user === p.user && x.cohort === p.cohort,
       );
@@ -94,4 +96,51 @@ function admin_(d, u, p) {
     default:
       throw Error("지원하지 않는 작업입니다.");
   }
+}
+
+function teamNames_() {
+  return [
+    "기획지원팀",
+    "상담사례지원팀",
+    "자립생활지원팀",
+    "사회참여지원팀",
+    "운영지원팀",
+    "주간보호팀",
+  ];
+}
+function saveTeams_(d, p) {
+  const c = get_(d.Cohorts, p.id);
+  check_(p.rev === c.rev, "기수 정보가 변경되었습니다. 새로고침하세요.");
+  const teams = teamNames_().map((name, i) => {
+    const user = p["leader" + i];
+    check_(typeof user === "string", "팀별 슈퍼바이저를 확인하세요.");
+    if (user) {
+      const staff = get_(d.Users, user);
+      check_(
+        staff.role === "STAFF" && staff.active,
+        "활성 직원만 배정할 수 있습니다.",
+      );
+    }
+    return { name, user };
+  });
+  const changes = [];
+  for (const key of Object.keys(p).filter((k) => k.startsWith("member_"))) {
+    const e = get_(d.Enrollments, key.slice(7)),
+      team = p[key];
+    check_(
+      e.cohort === c.id && !e.movedTo && !e.closed,
+      "배정할 실습생을 확인하세요.",
+    );
+    check_(
+      team === "" || teams.some((t) => t.name === team),
+      "등록된 팀을 선택하세요.",
+    );
+    check_(
+      +p["version_" + e.id] === e.rev,
+      "실습생 정보가 변경되었습니다. 새로고침하세요.",
+    );
+    if ((e.team || "") !== team) changes.push({ e, team });
+  }
+  for (const { e, team } of changes) update_(e, { rev: e.rev }, { team });
+  return update_(c, p, { teams });
 }

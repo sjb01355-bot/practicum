@@ -42,6 +42,7 @@
         (!filter.year || filter.year === c.year) &&
         (!filter.type || filter.type === c.type) &&
         (!filter.cohort || filter.cohort === c.id) &&
+        (!filter.teamFilter || filter.teamFilter === (x.team || "미배정")) &&
         (!filter.search || x.name.includes(filter.search))
       );
     });
@@ -80,6 +81,20 @@
           ) +
           select("type", "유형", all.concat(D.types), filter.type) +
           select("cohort", "실습 기수", all.concat(D.cohorts), filter.cohort) +
+          select(
+            "teamFilter",
+            "실습 팀",
+            all.concat(
+              [
+                ...new Set(
+                  D.students
+                    .filter((x) => !filter.cohort || x.cohort === filter.cohort)
+                    .map((x) => x.team || "미배정"),
+                ),
+              ].map((name) => ({ id: name, name })),
+            ),
+            filter.teamFilter,
+          ) +
           input("search", "이름 검색", filter.search)) +
         select(
           "person",
@@ -91,6 +106,7 @@
                 x.name +
                 " · " +
                 by(D.cohorts, x.cohort).name +
+                (x.team ? " · " + x.team : "") +
                 (x.movedTo ? " (이동 전)" : ""),
             })),
           ),
@@ -656,11 +672,13 @@
       }
       if (
         !confirm(
-          f.dataset.action === "moveStudent"
-            ? "기수를 이동할까요? 이전 기수의 기록과 시간은 원래 기수에 보존되며 실습생은 다시 로그인해야 합니다."
-            : f.dataset.action === "approveSignup"
-              ? "신청자 본인과 기수를 확인했나요? 가입을 승인합니다."
-              : "변경 내용을 저장할까요?",
+          f.dataset.action === "teams"
+            ? "이 기수는 팀별 권한으로 운영됩니다. 기존 기수 전체 권한은 적용되지 않으며 각 직원은 담당 팀의 기록만 볼 수 있습니다. 저장할까요?"
+            : f.dataset.action === "moveStudent"
+              ? "기수를 이동할까요? 이전 기수의 기록과 시간은 원래 기수에 보존되며 실습생은 다시 로그인해야 합니다."
+              : f.dataset.action === "approveSignup"
+                ? "신청자 본인과 기수를 확인했나요? 가입을 승인합니다."
+                : "변경 내용을 저장할까요?",
         )
       )
         return;
@@ -676,7 +694,17 @@
         p.rev =
           D.windows.find((w) => w.kind === p.kind && w.cohort === p.cohort)
             ?.rev || 0;
+      if (p.action === "teams") {
+        filter.teamFilter = "";
+        filter.person = "";
+      }
       await mutate(p);
+      if (p.action === "teams") {
+        const panel = document.querySelector(
+          'form[data-action="teams"][data-id="' + p.id + '"]',
+        );
+        if (panel) panel.closest("details").open = true;
+      }
     });
   });
   document.addEventListener("input", (event) => {
@@ -735,6 +763,7 @@
         } else if (k === "range") range = v;
         else {
           filter[k] = v;
+          if (k === "cohort") filter.teamFilter = "";
           if (k !== "person") filter.person = "";
           const target = filter.person || filtered()[0]?.id;
           if (target && target !== D.e?.id) return refresh(target);

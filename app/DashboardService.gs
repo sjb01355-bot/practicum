@@ -13,7 +13,7 @@ function dashboard_(d, u, selected) {
   const result = {
     me: u,
     today,
-    cohorts,
+    cohorts: admin ? cohorts : cohorts.map(({ teams, ...c }) => c),
     types: d.PracticeTypes.filter(
       (t) => admin || cohorts.some((c) => c.type === t.id),
     ),
@@ -26,6 +26,7 @@ function dashboard_(d, u, selected) {
   };
   if (admin)
     Object.assign(result, {
+      teamNames: teamNames_(),
       applications: d.Users.filter((x) =>
         ["PENDING", "REJECTED"].includes(x.approval),
       ).map((x) => ({

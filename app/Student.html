@@ -32,7 +32,8 @@
             D.header.school,
             s.professor,
             D.header.period,
-            x.supervisor,
+            x.team || "팀 미배정",
+            D.header.supervisor,
             s.phone,
             s.emergency,
           ].join(" · "),
@@ -55,7 +56,9 @@
               },
               s,
             ) +
-              fields({ supervisor: "실습지도자" }, x) +
+              (x.team
+                ? input("supervisor", "", x.supervisor, "hidden")
+                : fields({ supervisor: "실습지도자" }, x)) +
               input("target", "목표시간", x.target / 60, "number") +
               period(x) +
               input("studentRev", "정보 버전", s.rev, "hidden"),

@@ -79,7 +79,14 @@ function header_(d, e) {
     agency: a.name,
     address: a.address,
     phone: a.phone,
-    supervisor: e.supervisor,
+    supervisor: e.team
+      ? d.Users.find(
+          (x) =>
+            x.id ===
+            get_(d.Cohorts, e.cohort).teams?.find((t) => t.name === e.team)
+              ?.user,
+        )?.name || "미배정"
+      : e.supervisor,
     period: e.start + " ~ " + e.end,
   };
 }

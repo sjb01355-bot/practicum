@@ -38,6 +38,14 @@ function logout(token) {
   CacheService.getScriptCache().remove("session:" + token);
 }
 function allowed_(d, u, e) {
+  if (u.role === "STAFF") {
+    const teams = get_(d.Cohorts, e.cohort).teams;
+    if (teams)
+      return (
+        !!u.active &&
+        teams.some((t) => t.user === u.id && (e.id ? t.name === e.team : true))
+      );
+  }
   return (
     u.role === "ADMIN" ||
     (u.role === "STAFF" &&

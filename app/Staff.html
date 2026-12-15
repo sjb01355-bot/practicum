@@ -34,7 +34,11 @@
       list
         .map((x) =>
           section(
-            x.name + " · " + by(D.cohorts, x.cohort).name,
+            x.name +
+              " · " +
+              by(D.cohorts, x.cohort).name +
+              " · " +
+              (x.team || "팀 미배정"),
             progress(x) +
               Object.entries(x.tasks)
                 .map(([k, v]) => titles[k] + " " + badge(v))

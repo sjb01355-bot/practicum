@@ -65,6 +65,77 @@
       "</details>"
     );
   }
+  function teamAdmin(c) {
+    const employees = D.users
+      .filter((u) => u.role === "STAFF" && u.active)
+      .map((u) => ({
+        id: u.id,
+        name: u.name + " · " + (u.loginId || u.email || u.id.slice(0, 8)),
+      }));
+    const students = D.students.filter(
+      (x) => x.cohort === c.id && !x.closed && !x.movedTo,
+    );
+    const choices = [
+      { id: "", name: "미배정" },
+      ...D.teamNames.map((name) => ({ id: name, name })),
+    ];
+    const supervisors = D.teamNames
+      .map((name, i) => {
+        const leader = c.teams?.find((t) => t.name === name)?.user;
+        const count = students.filter((x) => x.team === name).length;
+        return select(
+          "leader" + i,
+          name + " · " + count + "명",
+          [
+            {
+              id: "",
+              name:
+                leader && !employees.some((x) => x.id === leader)
+                  ? "비활성 직원 · 재배정 필요"
+                  : "슈퍼바이저 미배정",
+            },
+            ...employees,
+          ],
+          leader,
+        );
+      })
+      .join("");
+    const members = students
+      .map(
+        (x) =>
+          select(
+            "member_" + x.id,
+            esc(
+              x.name +
+                " · " +
+                (by(D.users, x.user)?.username || x.school || x.id.slice(0, 8)),
+            ),
+            choices,
+            x.team,
+          ) +
+          '<input type="hidden" name="version_' +
+          esc(x.id) +
+          '" value="' +
+          x.rev +
+          '">',
+      )
+      .join("");
+    return form(
+      "teams",
+      c.name +
+        " · " +
+        (c.teams ? "팀별 운영" : "팀별 운영 시작") +
+        " · 미배정 " +
+        students.filter((x) => !x.team).length +
+        "명",
+      '<div style="grid-column:1/-1"><p>저장하면 기존 기수 전체 권한은 적용되지 않습니다. 직원은 맡은 팀의 실습생만 볼 수 있습니다. 미배정 실습생은 관리자와 본인만 볼 수 있습니다.</p><h3>팀별 슈퍼바이저</h3></div>' +
+        supervisors +
+        '<h3 style="grid-column:1/-1">실습생 팀 배정</h3>' +
+        (members || "배정할 실습생이 없습니다."),
+      c.id,
+      c.rev,
+    );
+  }
   function adminPage() {
     const s = D.settings,
       cs = D.cohorts,
@@ -102,6 +173,10 @@
       );
     return (
       studentAdmin() +
+      section(
+        "팀 및 슈퍼바이저 관리",
+        cs.map(teamAdmin).join("") || "기수를 먼저 등록하세요.",
+      ) +
       form("type", "실습 유형 추가", input("name", "유형명")) +
       cohort({}) +
       cs.map(cohort).join("") +
@@ -157,6 +232,7 @@
               btn("toggle", u.active ? "비활성화" : "활성화", u.id, "light") +
               (u.role === "STAFF"
                 ? cs
+                    .filter((c) => !c.teams)
                     .map((c) =>
                       btn(
                         "scope",
