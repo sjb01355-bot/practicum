@@ -1,5 +1,5 @@
 function tables_() {
-  return "Settings Users UserScopes PracticeTypes Cohorts Students Enrollments Schedules Attendance AttendanceRequests DailyLogs DailyLogSchedules Supervision AgencyReports MidEvaluations FinalEvaluations FormTemplates FormFields SubmissionSettings Approvals Documents AuditLogs".split(
+  return "Settings Users UserScopes PracticeTypes Cohorts Students Enrollments Schedules Attendance AttendanceRequests DailyLogs DailyLogSchedules Supervision AgencyReports MidEvaluations FinalEvaluations VisitReports FormTemplates FormFields SubmissionSettings Approvals Documents AuditLogs".split(
     " ",
   );
 }

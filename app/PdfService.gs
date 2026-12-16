@@ -65,27 +65,42 @@ function printData_(d, u, p, preview = false) {
       .filter((r) => r.e === e.id && (all || !p.id || r.id === p.id))
       .sort((a, b) => a.date.localeCompare(b.date));
     for (const r of list) {
+      if (
+        all &&
+        kind === "VisitReports" &&
+        r.status === "DRAFT" &&
+        !d.SubmissionSettings.some(
+          (w) => w.cohort === e.cohort && w.kind === kind,
+        )
+      )
+        continue;
       const ok = r.status === "APPROVED";
       check_(preview || !student || ok, "최종 확인된 문서만 받을 수 있습니다.");
       const t = ts.find((x) => x.id === r.template),
         h = r.header || header_(d, e),
         log = kind === "DailyLogs",
+        visit = kind === "VisitReports",
         agency = kind === "AgencyReports";
-      const table = log
+      const table = visit
         ? [
-            ["실습생 결재", mark_(r.signed)],
-            ["실습지도자 결재", mark_(r.confirmed)],
-            ["실습일", r.date],
-            ["학교/학과/학년", h.school],
-            ["성명", h.name],
-          ]
-        : [
             ["실습생명", h.name],
-            ["기관명", h.agency],
-          ];
+            ...t.fields.slice(0, 5).map((f) => [f.label, r.answers[f.index]]),
+          ]
+        : log
+          ? [
+              ["실습생 결재", mark_(r.signed)],
+              ["실습지도자 결재", mark_(r.confirmed)],
+              ["실습일", r.date],
+              ["학교/학과/학년", h.school],
+              ["성명", h.name],
+            ]
+          : [
+              ["실습생명", h.name],
+              ["기관명", h.agency],
+            ];
       if (agency)
         table.push(["기관주소", h.address], ["기관 전화번호", h.phone]);
-      else if (!log)
+      else if (!log && !visit)
         table.push(
           ["실습기간", h.period],
           ["실습지도자", h.supervisor],
@@ -94,7 +109,7 @@ function printData_(d, u, p, preview = false) {
         );
       const body = [];
       for (const f of t.fields) {
-        if (!log && !agency && !f.index) continue;
+        if (visit ? f.index < 5 : !log && !agency && !f.index) continue;
         if (log && f.index === 1) body.push(["실습생 의견", ""]);
         body.push([
           "  ".repeat(f.level) + f.label,
@@ -154,6 +169,7 @@ function printData_(d, u, p, preview = false) {
         Attendance: "출근부",
         DailyLogs: "실습일지",
         AgencyReports: "기관분석보고서",
+        VisitReports: "기관방문분석보고서",
         MidEvaluations: "중간평가서",
         FinalEvaluations: "종결평가서",
         all: "최종실습기록철",

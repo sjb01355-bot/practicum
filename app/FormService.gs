@@ -1,5 +1,11 @@
 function kinds_() {
-  return ["DailyLogs", "AgencyReports", "MidEvaluations", "FinalEvaluations"];
+  return [
+    "DailyLogs",
+    "AgencyReports",
+    "VisitReports",
+    "MidEvaluations",
+    "FinalEvaluations",
+  ];
 }
 function templates_(d, c) {
   return d.FormTemplates.filter(
@@ -39,7 +45,11 @@ function form_(d, u, e, c, p, at, storePhoto) {
     );
   const answers = {};
   for (const f of t.fields.filter((x) => x.input)) {
-    const v = text_(p.answers[f.index] || "", 20000, true);
+    const v = text_(
+      p.answers[f.index] || "",
+      p.kind === "VisitReports" && f.index < 5 ? 200 : 20000,
+      true,
+    );
     if (f.label === "실습평가일" && v) date_(v);
     if (p.action === "submit" && !["건의 등", "의문사항"].includes(f.label))
       check_(v, f.label + " 항목을 입력하세요.");

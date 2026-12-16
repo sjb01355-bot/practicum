@@ -96,7 +96,11 @@
               btn("open", t, k, "light") +
               (x.tasks[k] ? badge(x.tasks[k]) : "") +
               " " +
-              (w ? esc(w.start + " ~ " + w.end) : "기간 제한 없음") +
+              (w
+                ? esc(w.start + " ~ " + w.end)
+                : k === "VisitReports"
+                  ? "선택 과제 · 기간 제한 없음"
+                  : "기간 제한 없음") +
               "</p>"
             );
           })
@@ -358,29 +362,32 @@
         .sort((a, b) => a.from.localeCompare(b.from))
         .map((x) => ({ time: x.from + "–" + x.to, plan: x.activity }));
     const original = originalLayout(),
+      visit = kind === "VisitReports",
       agency = kind === "AgencyReports";
-    const info = log
-      ? [
-          ["실습일", day],
-          ["학교/학과/학년", h.school],
-          ["성명", h.name],
-          ["실습생 결재", r.signed ? mark(r.signed) : "미확인"],
-          ["실습지도자 결재", mark(r.confirmed)],
-        ]
-      : [
-          ["실습생명", h.name],
-          ["기관명", h.agency],
-          ...(agency
-            ? [
-                ["기관주소", h.address],
-                ["기관 전화번호", h.phone],
-              ]
-            : [
-                ["실습기간", h.period],
-                ["실습지도자", h.supervisor],
-                ["실습지도교수", h.professor],
-              ]),
-        ];
+    const info = visit
+      ? [["실습생명", h.name]]
+      : log
+        ? [
+            ["실습일", day],
+            ["학교/학과/학년", h.school],
+            ["성명", h.name],
+            ["실습생 결재", r.signed ? mark(r.signed) : "미확인"],
+            ["실습지도자 결재", mark(r.confirmed)],
+          ]
+        : [
+            ["실습생명", h.name],
+            ["기관명", h.agency],
+            ...(agency
+              ? [
+                  ["기관주소", h.address],
+                  ["기관 전화번호", h.phone],
+                ]
+              : [
+                  ["실습기간", h.period],
+                  ["실습지도자", h.supervisor],
+                  ["실습지도교수", h.professor],
+                ]),
+          ];
     const basic = grid(
       info
         .map(
@@ -397,6 +404,7 @@
     for (const f of t.fields) {
       if (
         !f.level &&
+        !(visit && f.index > 0 && f.index < 5) &&
         !(
           original &&
           ((log && f.index > 1) || (agency && f.index > 0 && f.index < 3))
@@ -410,15 +418,19 @@
         (g) =>
           "<details open><summary>" +
           esc(
-            original && log && g[0].index === 1
-              ? "실습생 의견 (배운 점, 의문사항, 건의 등 포함)"
-              : g[0].label,
+            visit && g[0].index === 0
+              ? "방문기관 및 기관소개자"
+              : original && log && g[0].index === 1
+                ? "실습생 의견 (배운 점, 의문사항, 건의 등 포함)"
+                : g[0].label,
           ) +
           "</summary>" +
           g
             .map((f) => {
               const label = esc(f.label),
                 v = esc(r.answers[f.index]);
+              if (visit && f.index < 5)
+                return `<label>${label}<input maxlength="200" data-field="${f.index}" value="${v}"></label>`;
               if (!f.input) return f.level ? "<h3>" + label + "</h3>" : "";
               return (
                 (f.level === 2
@@ -455,7 +467,7 @@
         badge(r.status) +
           " " +
           esc(r.reason) +
-          (original
+          (original || visit
             ? "<p>" + esc(t.note) + "</p>" + basic
             : "<p>" +
               esc(

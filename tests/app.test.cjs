@@ -115,20 +115,20 @@ function fixture() {
   };
   return { a, b, e, staff, staff2, d, admin, send, run, log, type, cohort };
 }
-test("22 sheets and idempotent field definitions, second type preserves old records", () => {
+test("23 sheets and idempotent field definitions, second type preserves old records", () => {
   const { d, type, run, admin, e } = fixture();
-  assert.equal(tables_().length, 22);
+  assert.equal(tables_().length, 23);
   seed_(d, type);
-  assert.equal(d.FormTemplates.length, 5);
+  assert.equal(d.FormTemplates.length, 6);
   assert.deepEqual(
     Array.from(
       d.FormTemplates,
       (t) => d.FormFields.filter((f) => f.template === t.id && f.input).length,
     ),
-    [0, 4, 19, 9, 30],
+    [0, 4, 19, 9, 30, 13],
   );
   run(admin, { action: "type", name: "평생교육사 실습" });
-  assert.equal(d.FormTemplates.length, 10);
+  assert.equal(d.FormTemplates.length, 12);
   assert.equal(d.Enrollments[0].id, e.id);
 });
 test("student isolation and revoked staff permissions", () => {
@@ -197,7 +197,7 @@ test("draft restore, submission lock, revision and staff race", () => {
   act(admin, "unlock");
   assert.throws(() => printData_(d, a, { e: e.id, kind: "DailyLogs" }));
 });
-test("five print sections, narrative fields, completion and restricted closure", () => {
+test("six print sections, narrative fields, completion and restricted closure", () => {
   const { a, d, e, staff, admin, send, log } = fixture();
   send(a, "in");
   send(a, "out", { rev: 1 }, date + " 18:00:00");
@@ -206,14 +206,18 @@ test("five print sections, narrative fields, completion and restricted closure",
     const answers = Object.fromEntries(
       d.FormFields.filter((f) => f.template === t.id && f.input).map((f) => [
         f.index,
-        f.label === "실습평가일" ? date : "문단".repeat(1000),
+        f.label === "실습평가일"
+          ? date
+          : t.kind === "VisitReports" && f.index < 5
+            ? "방문기관 정보"
+            : "문단".repeat(1000),
       ]),
     );
     const r = send(a, "submit", { ...log, kind: t.kind, answers });
     send(staff, "approve", { kind: t.kind, rev: r.rev });
   }
   const result = printData_(d, a, { kind: "all", e: e.id });
-  assert.equal(result.sections.length, 5);
+  assert.equal(result.sections.length, 6);
   for (const section of result.sections.slice(1)) {
     const json = JSON.stringify([section.body, section.table]);
     for (const f of section.template.fields)
@@ -249,6 +253,7 @@ if (process.env.DOM_TEST)
       "출근부",
       "실습일지",
       "실습기관 분석 보고서",
+      "기관방문 분석 보고서",
       "실습 중간평가서",
       "실습 종결평가서",
     ]) {
@@ -616,7 +621,7 @@ test("setupSystem twice retains user, registration and template identifiers", ()
   context.createTestData();
   const before = JSON.stringify(context.read_());
   context.setupSystem();
-  assert.equal(sheets.size, 22);
+  assert.equal(sheets.size, 23);
   assert.equal(context.read_().Enrollments.length, 1);
   assert.equal(JSON.stringify(context.read_()), before);
 });
@@ -1219,4 +1224,44 @@ test("staff PIN resets require admin and revoke existing access without an invit
   assert.throws(() => api.pinLogin("worker", p.pin, p.pin));
   assert.throws(() => api.setStaffPin(token, p));
   assert.ok(!JSON.stringify(d).includes(p.pin));
+});
+
+test("visit report separates host details and uses the HWP table and five knowledge questions", () => {
+  const { d, a, e, send, staff } = fixture();
+  const kind = "VisitReports";
+  assert.ok(
+    !context.summary_(d, e, date).missing.some((t) => t.includes("기관방문")),
+  );
+  const answers = Object.fromEntries(
+    Array.from({ length: 14 }, (_, i) => [i, "응답" + i]),
+  );
+  answers[0] = "방문기관 <예시>";
+  assert.throws(() => send(a, "submit", { kind, rev: 0, answers: {} }));
+  const row = send(a, "submit", { kind, rev: 0, answers });
+  send(staff, "approve", { kind, rev: row.rev });
+  const data = printData_(d, a, { kind, e: e.id });
+  const html = context.paperHtml_(data);
+  assert.match(html, /방문기관 &lt;예시&gt;/);
+  assert.match(html, /5\) 사회복지기관으로서 지역 내 타 기관들과의 연계/);
+  assert.equal((html.match(/<tr>/g) || []).length, 3);
+  assert.ok(!html.includes("실습평가일"));
+  assert.ok(!html.includes(d.Settings[0].name));
+  assert.equal(d.AgencyReports.length, 0);
+});
+
+test("visit report is optional until scheduled or submitted", () => {
+  const { d, a, admin, e, run, send } = fixture(),
+    kind = "VisitReports";
+  const missing = () =>
+    context.summary_(d, e, date).missing.some((t) => t.includes("기관방문"));
+  send(a, "draft", { kind, answers: { 0: "예시 기관" }, rev: 0 });
+  assert.equal(missing(), false);
+  run(admin, {
+    action: "window",
+    kind,
+    cohort: e.cohort,
+    start: date,
+    end: date,
+  });
+  assert.equal(missing(), true);
 });

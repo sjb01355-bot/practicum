@@ -193,6 +193,26 @@ function dailyPaper_(s) {
       ]
     : [page];
 }
+function visitPaper_(s) {
+  const fields = hwpTemplate_(s.template).fields;
+  const value = (i) => paperText_(s.table[i][1]);
+  const items = fields
+    .slice(5)
+    .map(
+      (f, i) =>
+        `<div class="item depth${f.level}"><div class="question">${paperText_(f.label)}</div>${f.input ? '<div class="answer">' + paperText_(s.body[i][1]) + "</div>" : ""}</div>`,
+    )
+    .join("");
+  return (
+    paperStatus_(s) +
+    `<div class="visit"><h1>기관방문 분석 보고서</h1>
+ <table>${paperColumns_([124, 59, 91, 2, 56, 54, 39, 59, 1, 94])}
+ <tr><th>실습생명</th><td colspan="2">${value(0)}</td><th colspan="3">방문기관명</th><td colspan="4">${value(1)}</td></tr>
+ <tr><th>기관주소</th><td colspan="9">${value(2)}</td></tr>
+ <tr><th>기관소개자</th><th>소속</th><td colspan="2">${value(3)}</td><th>직책</th><td colspan="2">${value(4)}</td><th colspan="2">이름</th><td>${value(5)}</td></tr>
+ </table>${items}</div>`
+  );
+}
 function assessmentPaper_(s) {
   const t = hwpTemplate_(s.template),
     agency = t.kind === "AgencyReports";
@@ -293,6 +313,9 @@ function paperHtml_(data) {
               "</center>",
           );
         break;
+      case "VisitReports":
+        pages.push(visitPaper_(s));
+        break;
       default:
         pages.push(assessmentPaper_(s));
     }
@@ -330,6 +353,10 @@ function paperHtml_(data) {
   .question{page-break-after:avoid}.answer{white-space:pre-wrap;orphans:2;widows:2;line-height:1.6;overflow-wrap:anywhere}
   .MidEvaluations .answer{min-height:34pt}.FinalEvaluations .answer{min-height:35pt}.AgencyReports .item{line-height:1.25}.AgencyReports .answer{font-size:10pt;line-height:1.2}.AgencyReports .depth1{margin-top:1pt}
   footer,.draft{font-size:8pt;text-align:right;color:#555;margin:4pt 0}.draft{line-height:10pt}
+  .visit{font-size:12pt;line-height:1.45}.visit h1{font-weight:500;letter-spacing:2pt;margin-bottom:12pt}
+  .visit table{margin-bottom:28pt}.visit th{background:#d3d3d3;font-weight:bold}.visit td,.visit th{height:22pt;padding:1pt}
+  .visit .item{margin-top:14pt}.visit .depth0 .question{font-weight:bold}.visit .depth1{font-size:12pt;margin-left:12pt}
+  .visit .answer{min-height:34pt;overflow-wrap:anywhere}.visit .depth1 .answer{min-height:26pt}
   @media screen{body{background:#eef1f5}.paper{background:#fff;min-width:150mm;max-width:170mm;margin:12px auto;padding:22px}}
   @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body>` +

@@ -37,6 +37,8 @@ function summary_(d, e, today) {
     );
     tasks[k] =
       r?.status || (window && today < window.start ? "BEFORE" : "NOT_STARTED");
+    if (k === "VisitReports" && (!r || r.status === "DRAFT") && !window)
+      continue;
     if (!r || !approved(r))
       missing.push(
         forms_()[k][0] + (r && submitted(r) ? " 확인" : " 제출·확인"),
